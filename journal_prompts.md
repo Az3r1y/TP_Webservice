@@ -54,7 +54,7 @@ Rien.
 C'est le client qui fabrique la clé. La réponse est gardée et renvoyée à l'identique, et tout est écrit dans la même transaction. Elle a aussi ajouté un index unique pour qu'une commande ne puisse jamais être payée deux fois.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Rien dans le code. Il reste un point à discuter entre nous. Une nouvelle clé sur une commande déjà payée est refusée avec un 409, alors que le sujet dit qu'« une clé différente crée bien un nouveau paiement ». On montre donc ce cas sur une autre commande. On trouve ça plus sûr, mais il faudra savoir le défendre à la démo.
+Rien dans le code. Par contre, on a dû trancher un point. L'IA refuse avec un 409 une nouvelle clé sur une commande déjà payée, alors que le sujet dit qu'« une clé différente crée bien un nouveau paiement ». On a gardé le 409, parce qu'une commande ne se paie qu'une fois et qu'un deuxième paiement débiterait le client deux fois. Une clé différente crée bien un nouveau paiement, mais sur une commande pas encore payée, et c'est ce qu'on montre dans la preuve. On explique ce choix dans le journal de décisions.
 
 ## Étape 5
 **Ce qu'on a demandé à l'IA :**
