@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Miamzy
-  version: 1.0.0
+  version: 1.1.0
   description: |
     API de livraison de repas.
 
@@ -10,6 +10,11 @@ info:
     - Toutes les dates sont des chaînes **ISO 8601 en UTC** (ex. `2026-12-10T14:30:00.000Z`).
     - Toutes les erreurs ont la même forme (`Problem`, RFC 9457), avec `Content-Type: application/problem+json`.
     - La version est dans le chemin : `/v1/...`.
+
+    Historique :
+    - 1.1.0 : codes promo. Ajout du champ optionnel `promoCode` à la création de commande, et des champs
+      `subtotalCents`, `discountCents`, `promoCode` dans la commande. Aucun champ renommé ni supprimé :
+      changement non cassant, reste en v1.
 servers:
   - url: http://localhost:3000/v1
 
@@ -84,9 +89,14 @@ paths:
                     properties:
                       dishId: { type: integer }
                       quantity: { type: integer, minimum: 1, maximum: 50 }
+                promoCode:
+                  type: string
+                  nullable: true
+                  description: (1.1.0) Optionnel. Code promo, insensible à la casse. Inconnu ou expiré → 422.
             example:
               userId: 42
               items: [{ dishId: 11, quantity: 2 }]
+              promoCode: BIENVENUE10
       responses:
         '201':
           description: Commande créée. L'en-tête `Location` donne son adresse.
@@ -200,8 +210,11 @@ components:
               name: { type: string }
               quantity: { type: integer }
               unitPriceCents: { type: integer }
-        totalCents: { type: integer }
+        totalCents: { type: integer, description: Montant à payer, remise déjà déduite }
         createdAt: { type: string, format: date-time }
+        subtotalCents: { type: integer, description: (1.1.0) Total avant remise }
+        discountCents: { type: integer, description: (1.1.0) Remise en centimes, 0 sans code promo }
+        promoCode: { type: string, nullable: true, description: (1.1.0) Code appliqué, null sans code promo }
 
     Payment:
       type: object

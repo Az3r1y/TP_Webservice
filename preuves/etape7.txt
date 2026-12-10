@@ -1,0 +1,35 @@
+=== La même commande SANS code promo (requête identique à la v1 d'origine) ===
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[{"dishId":1,"quantity":2},{"dishId":2,"quantity":1}]}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/orders/5001
+<<< ratelimit-limit: 100
+<<< ratelimit-remaining: 99
+<<< {"id":5001,"status":"pending","restaurant":{"id":1,"name":"Kebab Leroy"},"user":{"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"},"items":[{"dishId":1,"name":"Menu du jour","quantity":2,"unitPriceCents":1000},{"dishId":2,"name":"Plat signature","quantity":1,"unitPriceCents":2190}],"totalCents":4190,"createdAt":"2026-12-10T08:54:18.498Z","subtotalCents":4190,"discountCents":0,"promoCode":null}
+
+=== La même commande AVEC le code BIENVENUE10 ===
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[{"dishId":1,"quantity":2},{"dishId":2,"quantity":1}],"promoCode":"BIENVENUE10"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/orders/5002
+<<< ratelimit-limit: 100
+<<< ratelimit-remaining: 98
+<<< {"id":5002,"status":"pending","restaurant":{"id":1,"name":"Kebab Leroy"},"user":{"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"},"items":[{"dishId":1,"name":"Menu du jour","quantity":2,"unitPriceCents":1000},{"dishId":2,"name":"Plat signature","quantity":1,"unitPriceCents":2190}],"totalCents":3771,"createdAt":"2026-12-10T08:54:18.505Z","subtotalCents":4190,"discountCents":419,"promoCode":"BIENVENUE10"}
+
+=== Code inconnu ou expiré ===
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[{"dishId":1,"quantity":2},{"dishId":2,"quantity":1}],"promoCode":"NOEL2025"}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< ratelimit-limit: 100
+<<< ratelimit-remaining: 97
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"La commande contient des erreurs, corrigez les champs listés dans errors.","errors":[{"field":"promoCode","message":"Le code promo « NOEL2025 » n'existe pas ou n'est plus valable. Retirez-le ou corrigez-le."}]}
+

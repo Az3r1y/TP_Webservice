@@ -36,7 +36,16 @@ export function openDb(path = 'miamzy.db') {
       user_id       INTEGER NOT NULL REFERENCES users(id),
       status        TEXT NOT NULL DEFAULT 'pending',
       total_cents   INTEGER NOT NULL,
-      created_at    TEXT NOT NULL
+      created_at    TEXT NOT NULL,
+      -- Étape 7 : colonnes ajoutées, avec des valeurs par défaut pour les commandes existantes.
+      discount_cents INTEGER NOT NULL DEFAULT 0,
+      promo_code     TEXT REFERENCES promo_codes(code)
+    );
+
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      code        TEXT PRIMARY KEY,
+      percent_off INTEGER NOT NULL CHECK (percent_off BETWEEN 1 AND 100),
+      active      INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE IF NOT EXISTS order_items (
@@ -121,5 +130,6 @@ export function seed(db, { restaurants = 20, users = 200, orders = 5000 } = {}) 
     const orderId = insOrder.run(restoId, between(1, users), 'pending', total, createdAt).lastInsertRowid;
     for (const it of items) insItem.run(orderId, it.dish.id, it.quantity, it.dish.price);
   }
+  db.prepare("INSERT INTO promo_codes VALUES ('BIENVENUE10', 10, 1), ('MIAM20', 20, 1), ('NOEL2025', 15, 0)").run();
   db.exec('COMMIT');
 }

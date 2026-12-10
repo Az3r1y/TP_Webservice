@@ -130,6 +130,18 @@ const steps = {
     const all = profile.text + order.text + list.text;
     log(`Champs sensibles trouvés dans les trois réponses : ${leaks.filter((f) => all.includes(f)).join(', ') || 'aucun'}`);
   },
+  async 7() {
+    const items = [{ dishId: 1, quantity: 2 }, { dishId: 2, quantity: 1 }];
+    log('=== La même commande SANS code promo (requête identique à la v1 d\'origine) ===');
+    log();
+    await call('POST', '/v1/restaurants/1/orders', { body: { userId: 42, items } });
+    log('=== La même commande AVEC le code BIENVENUE10 ===');
+    log();
+    await call('POST', '/v1/restaurants/1/orders', { body: { userId: 42, items, promoCode: 'BIENVENUE10' } });
+    log('=== Code inconnu ou expiré ===');
+    log();
+    await call('POST', '/v1/restaurants/1/orders', { body: { userId: 42, items, promoCode: 'NOEL2025' } });
+  },
 };
 
 const step = process.argv[2];

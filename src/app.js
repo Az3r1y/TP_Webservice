@@ -44,6 +44,10 @@ export function createApp({ db, limits = {} }) {
     return {
       id: o.id, status: o.status, restaurant, user, items,
       totalCents: o.total_cents, createdAt: o.created_at,
+      // Étape 7 : champs ajoutés. Les anciennes applis les ignorent, rien n'est renommé ni supprimé.
+      subtotalCents: o.total_cents + o.discount_cents,
+      discountCents: o.discount_cents,
+      promoCode: o.promo_code,
     };
   }
 
@@ -54,7 +58,7 @@ export function createApp({ db, limits = {} }) {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       throw new ApiError(400, 'Le corps de la requête doit être un objet JSON.');
     }
-    const { userId, items } = body;
+    const { userId, items, promoCode } = body;
 
     if (!isPosInt(userId)) errors.push({ field: 'userId', message: 'userId doit être un entier positif.' });
     else if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId)) {
@@ -75,8 +79,17 @@ export function createApp({ db, limits = {} }) {
       });
     }
 
+    // Étape 7 : code promo optionnel. Absent ou null = commande exactement comme avant.
+    let promo = null;
+    if (promoCode !== undefined && promoCode !== null) {
+      promo = typeof promoCode === 'string'
+        ? db.prepare('SELECT * FROM promo_codes WHERE code = ? AND active = 1').get(promoCode.trim().toUpperCase())
+        : undefined;
+      if (!promo) errors.push({ field: 'promoCode', message: `Le code promo « ${promoCode} » n'existe pas ou n'est plus valable. Retirez-le ou corrigez-le.` });
+    }
+
     if (errors.length) throw new ApiError(422, 'La commande contient des erreurs, corrigez les champs listés dans errors.', { errors });
-    return { userId, lines };
+    return { userId, lines, promo };
   }
 
   // 1. Lister les commandes
@@ -119,13 +132,16 @@ export function createApp({ db, limits = {} }) {
     if (!db.prepare('SELECT 1 FROM restaurants WHERE id = ?').get(restaurantId)) {
       throw new ApiError(404, `Le restaurant ${restaurantId} n'existe pas.`);
     }
-    const { userId, lines } = validateNewOrder(req.body, restaurantId);
-    const total = lines.reduce((sum, l) => sum + l.dish.price_cents * l.quantity, 0);
+    const { userId, lines, promo } = validateNewOrder(req.body, restaurantId);
+    const subtotal = lines.reduce((sum, l) => sum + l.dish.price_cents * l.quantity, 0);
+    // La remise est calculée une seule fois, ici, sur le sous-total. Arrondie au centime le plus proche.
+    const discount = promo ? Math.round((subtotal * promo.percent_off) / 100) : 0;
+    const total = subtotal - discount;
 
     const orderId = transaction(() => {
       const id = Number(db.prepare(
-        'INSERT INTO orders (restaurant_id, user_id, total_cents, created_at) VALUES (?, ?, ?, ?)',
-      ).run(restaurantId, userId, total, new Date().toISOString()).lastInsertRowid);
+        'INSERT INTO orders (restaurant_id, user_id, total_cents, created_at, discount_cents, promo_code) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(restaurantId, userId, total, new Date().toISOString(), discount, promo?.code ?? null).lastInsertRowid);
       const insItem = db.prepare('INSERT INTO order_items VALUES (?, ?, ?, ?)');
       for (const l of lines) insItem.run(id, l.dish.id, l.quantity, l.dish.price_cents);
       return id;
