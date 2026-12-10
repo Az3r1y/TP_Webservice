@@ -39,6 +39,20 @@ const steps = {
     log(`<<< HTTP ${list.status}, ${list.json.data.length} commandes renvoyées. Les deux premières :`);
     log(`<<< ${JSON.stringify(list.json.data.slice(0, 2))}`);
   },
+  async 2() {
+    log('=== Trois erreurs différentes, la même forme ===');
+    log();
+    await call('GET', '/v1/orders/999999');
+    await call('POST', '/v1/restaurants/1/orders', { body: { userId: 42, items: [] } });
+    await call('POST', '/v1/restaurants/1/orders', { raw: '{"userId": 42, "items": [' });
+    log('=== Autres cas listés dans le journal ===');
+    log();
+    await call('GET', '/v1/orders/abc');
+    await call('POST', '/v1/restaurants/1/orders', { body: { userId: 99999, items: [{ dishId: 999, quantity: 0 }] } });
+    await call('POST', '/v1/restaurants/77/orders', { body: { userId: 42, items: [{ dishId: 1, quantity: 1 }] } });
+    await call('GET', '/v1/users/123456');
+    await call('DELETE', '/v1/orders/1');
+  },
 };
 
 const step = process.argv[2];

@@ -1,0 +1,52 @@
+=== Trois erreurs différentes, la même forme ===
+
+>>> GET /v1/orders/999999
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La commande 999999 n'existe pas."}
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[]}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"La commande contient des erreurs, corrigez les champs listés dans errors.","errors":[{"field":"items","message":"Le panier doit contenir au moins un plat : ajoutez un élément { \"dishId\", \"quantity\" } dans items."}]}
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId": 42, "items": [
+<<< HTTP 400 Bad Request
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/400","title":"Requête invalide","status":400,"detail":"Le corps de la requête n'est pas du JSON valide. Vérifiez les guillemets, virgules et accolades."}
+
+=== Autres cas listés dans le journal ===
+
+>>> GET /v1/orders/abc
+<<< HTTP 400 Bad Request
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/400","title":"Requête invalide","status":400,"detail":"L'identifiant orderId doit être un entier positif, reçu « abc »."}
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":99999,"items":[{"dishId":999,"quantity":0}]}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"La commande contient des erreurs, corrigez les champs listés dans errors.","errors":[{"field":"userId","message":"L'utilisateur 99999 n'existe pas."},{"field":"items[0].quantity","message":"quantity doit être un entier entre 1 et 50."},{"field":"items[0].dishId","message":"Le plat 999 n'est pas à la carte du restaurant 1."}]}
+
+>>> POST /v1/restaurants/77/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[{"dishId":1,"quantity":1}]}
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"Le restaurant 77 n'existe pas."}
+
+>>> GET /v1/users/123456
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"L'utilisateur 123456 n'existe pas."}
+
+>>> DELETE /v1/orders/1
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La route DELETE /v1/orders/1 n'existe pas."}
+
