@@ -1,9 +1,12 @@
 import express from 'express';
 import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
+import { rateLimit } from './rateLimit.js';
 
-export function createApp({ db }) {
+export function createApp({ db, limits = {} }) {
   const app = express();
   app.disable('x-powered-by');
+  // Avant tout le reste, y compris la lecture du JSON : une requête refusée coûte le moins possible.
+  app.use(rateLimit({ max: 100, windowMs: 60_000, ...limits.global }));
   app.use(express.json());
   const v1 = express.Router();
   app.use('/v1', v1);

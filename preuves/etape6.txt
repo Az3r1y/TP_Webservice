@@ -1,0 +1,18 @@
+=== Client A : 200 requêtes GET /v1/users/42 à la suite ===
+Réponses 200 : 100
+Réponses 429 : 100
+Requêtes SQL exécutées pour les 200 : 100
+Requêtes SQL exécutées pour les 429 : 0
+
+Première réponse 429 :
+<<< HTTP 429 Too Many Requests
+<<< retry-after: 60
+<<< {"type":"https://miamzy.example/problems/429","title":"Trop de requêtes","status":429,"detail":"Limite de 100 requêtes par 60 s dépassée. Réessayez dans 60 s."}
+
+=== Client B, pendant que A est bloqué ===
+>>> GET /v1/users/42 depuis une autre adresse
+<<< HTTP 200 OK
+<<< {"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"}
+
+=== Client A, juste après ===
+<<< HTTP 429 Too Many Requests, retry-after: 60
