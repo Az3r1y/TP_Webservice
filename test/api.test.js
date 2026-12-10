@@ -1,0 +1,167 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/app.js';
+import { openDb, seed } from '../src/db.js';
+
+// Chaque test a sa propre API et sa propre base en mémoire : aucun test ne dépend d'un autre.
+async function startApi(limits = { global: { max: 10_000, windowMs: 60_000 } }) {
+  const db = openDb(':memory:');
+  seed(db, { restaurants: 3, users: 50, orders: 300 });
+  // Compte chaque requête SQL exécutée par l'API (get, all, run…), même les requêtes préparées au démarrage.
+  const sql = { calls: 0 };
+  const realPrepare = db.prepare.bind(db);
+  db.prepare = (query) => {
+    const stmt = realPrepare(query);
+    return new Proxy(stmt, {
+      get: (target, prop) => (typeof target[prop] === 'function'
+        ? (...args) => { sql.calls++; return target[prop](...args); }
+        : target[prop]),
+    });
+  };
+  const server = createApp({ db, limits }).listen(0, '::');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const port = server.address().port;
+  const api = (path, { method = 'GET', body, raw, headers = {}, host = '127.0.0.1' } = {}) => fetch(
+    `http://${host.includes(':') ? `[${host}]` : host}:${port}${path}`,
+    {
+      method,
+      headers: body !== undefined || raw !== undefined ? { 'Content-Type': 'application/json', ...headers } : headers,
+      body: raw ?? (body === undefined ? undefined : JSON.stringify(body)),
+    },
+  );
+  return { api, db, sql, close: () => server.close() };
+}
+
+const assertProblem = async (res, status) => {
+  assert.equal(res.status, status);
+  assert.match(res.headers.get('content-type'), /^application\/problem\+json/);
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body).filter((k) => k !== 'errors'), ['type', 'title', 'status', 'detail']);
+  assert.equal(body.status, status);
+  return body;
+};
+
+test('double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques', async (t) => {
+  const { api, db, close } = await startApi();
+  t.after(close);
+  const pay = (orderId, key) => api(`/v1/orders/${orderId}/payments`, {
+    method: 'POST', body: { method: 'card' }, headers: { 'Idempotency-Key': key },
+  });
+
+  const responses = [];
+  for (let i = 0; i < 3; i++) {
+    const res = await pay(10, 'cle-test-0001');
+    responses.push({ status: res.status, body: await res.text() });
+  }
+  assert.equal(responses[0].status, 201);
+  assert.deepEqual(responses[1], responses[0]);
+  assert.deepEqual(responses[2], responses[0]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments WHERE order_id = 10').get().n, 1);
+
+  const other = await pay(11, 'cle-test-0002');
+  assert.equal(other.status, 201, 'une clé différente doit créer un nouveau paiement');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 2);
+});
+
+test('paiement sans clé : refusé avec 400 et un message clair, rien en base', async (t) => {
+  const { api, db, close } = await startApi();
+  t.after(close);
+  const res = await api('/v1/orders/10/payments', { method: 'POST', body: { method: 'card' } });
+  const problem = await assertProblem(res, 400);
+  assert.match(problem.detail, /Idempotency-Key/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payments').get().n, 0);
+});
+
+test('liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon', async (t) => {
+  const { api, close } = await startApi();
+  t.after(close);
+
+  const first = await (await api('/v1/orders')).json();
+  assert.equal(first.data.length, 20);
+  assert.ok(first.nextCursor);
+
+  const second = await (await api(`/v1/orders?cursor=${first.nextCursor}`)).json();
+  assert.equal(second.data[0].id, first.data[19].id - 1, 'la page 2 commence juste après la page 1');
+
+  const huge = await (await api('/v1/orders?limit=100000')).json();
+  assert.equal(huge.data.length, 100);
+});
+
+test('profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande', async (t) => {
+  const { api, close } = await startApi();
+  t.after(close);
+  const publicKeys = ['id', 'firstName', 'memberSince'];
+
+  const profile = await (await api('/v1/users/42')).json();
+  assert.deepEqual(Object.keys(profile).sort(), [...publicKeys].sort());
+
+  const order = await (await api('/v1/orders/1')).json();
+  assert.deepEqual(Object.keys(order.user).sort(), [...publicKeys].sort());
+
+  const everything = JSON.stringify([profile, order]);
+  for (const secret of ['email', 'phone', 'password', '@mail.test', '$2b$']) {
+    assert.ok(!everything.includes(secret), `« ${secret} » ne doit jamais sortir de l'API`);
+  }
+});
+
+test('erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme', async (t) => {
+  const { api, close } = await startApi();
+  t.after(close);
+
+  await assertProblem(await api('/v1/orders/999999'), 404);
+
+  const empty = await assertProblem(await api('/v1/restaurants/1/orders', { method: 'POST', body: { userId: 1, items: [] } }), 422);
+  assert.equal(empty.errors[0].field, 'items');
+
+  await assertProblem(await api('/v1/restaurants/1/orders', { method: 'POST', raw: '{"userId": 1, "items": [' }), 400);
+});
+
+test('limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n\'est pas touchée', async (t) => {
+  const { api, sql, close } = await startApi({ global: { max: 3, windowMs: 60_000 } });
+  t.after(close);
+
+  for (let i = 0; i < 3; i++) assert.equal((await api('/v1/users/1')).status, 200);
+
+  const before = sql.calls;
+  const blocked = await api('/v1/orders?limit=5');
+  await assertProblem(blocked, 429);
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+  assert.equal(sql.calls, before, 'une requête refusée ne doit pas toucher la base');
+
+  assert.equal((await api('/v1/users/1', { host: '::1' })).status, 200, 'un autre client ne doit pas être bloqué');
+});
+
+test('code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant', async (t) => {
+  const { api, db, close } = await startApi();
+  t.after(close);
+  const dish = db.prepare('SELECT id, price_cents FROM dishes WHERE restaurant_id = 1 LIMIT 1').get();
+  const items = [{ dishId: dish.id, quantity: 2 }];
+  const subtotal = dish.price_cents * 2;
+
+  const without = await api('/v1/restaurants/1/orders', { method: 'POST', body: { userId: 1, items } });
+  assert.equal(without.status, 201);
+  const plain = await without.json();
+  assert.equal(plain.totalCents, subtotal);
+  assert.equal(plain.discountCents, 0);
+
+  const withPromo = await (await api('/v1/restaurants/1/orders', { method: 'POST', body: { userId: 1, items, promoCode: 'BIENVENUE10' } })).json();
+  assert.equal(withPromo.totalCents, subtotal - Math.round(subtotal / 10));
+  assert.equal(withPromo.subtotalCents, subtotal);
+});
+
+test('création de commande : 201 + Location, et le prix vient de la carte, pas du client', async (t) => {
+  const { api, db, close } = await startApi();
+  t.after(close);
+  const dish = db.prepare('SELECT id, price_cents FROM dishes WHERE restaurant_id = 2 LIMIT 1').get();
+
+  const res = await api('/v1/restaurants/2/orders', {
+    method: 'POST', body: { userId: 3, items: [{ dishId: dish.id, quantity: 3 }], totalCents: 1 },
+  });
+  assert.equal(res.status, 201);
+  const order = await res.json();
+  assert.equal(res.headers.get('location'), `/v1/orders/${order.id}`);
+  assert.equal(order.totalCents, dish.price_cents * 3, 'un totalCents envoyé par le client doit être ignoré');
+
+  const otherResto = db.prepare('SELECT id FROM dishes WHERE restaurant_id = 3 LIMIT 1').get();
+  await assertProblem(await api('/v1/restaurants/2/orders', { method: 'POST', body: { userId: 3, items: [{ dishId: otherResto.id, quantity: 1 }] } }), 422);
+});

@@ -1,0 +1,97 @@
+=== SABOTAGE : on supprime la relecture de la clé d'idempotence ===
+Modification dans src/app.js :
+-     if (seen) {
++     if (false) {
+
+✖ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (32.772708ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.313333ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (4.601833ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (3.8515ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (5.418666ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (3.983083ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (3.391625ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (3.892042ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (32.772708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+=== SABOTAGE : on monte le maximum de la liste à 1 000 000 ===
+Modification dans src/app.js :
+- const MAX_LIMIT = 100;
++ const MAX_LIMIT = 1_000_000;
+
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (32.57675ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.132333ms)
+✖ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (5.202959ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (4.855042ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (4.778792ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (4.057875ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (3.943334ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (3.3045ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (5.202959ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+=== SABOTAGE : on renvoie la ligne utilisateur complète ===
+Modification dans src/app.js :
+- const findPublicUser = db.prepare('SELECT id, first_name, created_at FROM users WHERE id = ?');
+  const toPublicUser = (u) => ({ id: u.id, firstName: u.first_name, memberSince: u.created_at });
++ const findPublicUser = db.prepare('SELECT * FROM users WHERE id = ?');
+  const toPublicUser = (u) => u;
+
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (33.096375ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.022791ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (4.683334ms)
+✖ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (3.721416ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (5.676125ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (4.089334ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (3.636875ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (3.977333ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (3.721416ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+
+=== SABOTAGE : on retire le compteur de débit ===
+Modification dans src/app.js :
+-   app.use(rateLimit({ max: 100, windowMs: 60_000, ...limits.global }));
+  app.use(express.json());
++   app.use(express.json());
+
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (34.276208ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.20175ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (4.945541ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (4.210833ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (5.217583ms)
+✖ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (3.980166ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (3.838625ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (4.027792ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (3.980166ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+=== SABOTAGE : la remise est appliquée deux fois (le bug du cas 9) ===
+Modification dans src/app.js :
+-     const total = subtotal - discount;
++     const total = subtotal - discount - discount;
+
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (33.34225ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.120458ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (4.608416ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (4.525708ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (4.84875ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (4.02475ms)
+✖ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (4.840917ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (4.006166ms)
+ℹ pass 7
+ℹ fail 1
+✖ failing tests:
+✖ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (4.840917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
