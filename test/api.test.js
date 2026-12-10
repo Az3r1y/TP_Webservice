@@ -165,3 +165,18 @@ test('création de commande : 201 + Location, et le prix vient de la carte, pas 
   const otherResto = db.prepare('SELECT id FROM dishes WHERE restaurant_id = 3 LIMIT 1').get();
   await assertProblem(await api('/v1/restaurants/2/orders', { method: 'POST', body: { userId: 3, items: [{ dishId: otherResto.id, quantity: 1 }] } }), 422);
 });
+
+test('livreurs : la position est remplacée, un livreur qui s\'emballe reçoit 429 sans bloquer les autres', async (t) => {
+  const { api, close } = await startApi();
+  t.after(close);
+  const put = (id, lat) => api(`/v1/couriers/${id}/location`, { method: 'PUT', body: { lat, lng: -1.55 } });
+
+  const statuses = [];
+  for (let i = 0; i < 10; i++) statuses.push((await put(1, 47 + i / 100)).status);
+  assert.deepEqual(statuses.slice(0, 3), [200, 200, 200]);
+  assert.ok(statuses.slice(3).every((s) => s === 429), 'au-delà de 3 positions par 5 s : 429');
+
+  assert.equal((await put(2, 48)).status, 200, 'le livreur 2 n\'est pas freiné par le livreur 1');
+  const location = await (await api('/v1/couriers/1/location')).json();
+  assert.equal(location.lat, 47.02, 'une seule position gardée : la dernière acceptée');
+});

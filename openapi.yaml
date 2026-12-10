@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Miamzy
-  version: 1.1.0
+  version: 1.2.0
   description: |
     API de livraison de repas.
 
@@ -15,6 +15,7 @@ info:
     - 1.1.0 : codes promo. Ajout du champ optionnel `promoCode` à la création de commande, et des champs
       `subtotalCents`, `discountCents`, `promoCode` dans la commande. Aucun champ renommé ni supprimé :
       changement non cassant, reste en v1.
+    - 1.2.0 : position des livreurs (`/couriers/{courierId}/location`). Nouvelles routes : non cassant.
 servers:
   - url: http://localhost:3000/v1
 
@@ -40,7 +41,7 @@ paths:
                 type: object
                 properties:
                   data: { type: array, items: { $ref: '#/components/schemas/OrderSummary' } }
-                  nextCursor: { type: string, nullable: true, description: null s'il n'y a plus de page }
+                  nextCursor: { type: string, nullable: true, description: "null s'il n'y a plus de page" }
               example:
                 data:
                   - { id: 5000, restaurantId: 3, userId: 42, status: paid, totalCents: 3450, createdAt: '2026-12-10T12:00:00.000Z' }
@@ -163,8 +164,51 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /couriers/{courierId}/location:
+    put:
+      summary: Le livreur envoie sa position (remplace la précédente)
+      description: |
+        Une seule position gardée par livreur. Limite : 3 envois par fenêtre de 5 s et par livreur
+        (un téléphone normal envoie toutes les 5 s). Au-delà : 429 + Retry-After, sans gêner les autres livreurs.
+      parameters:
+        - $ref: '#/components/parameters/CourierId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+            example: { lat: 47.2184, lng: -1.5536 }
+      responses:
+        '200':
+          description: Position enregistrée
+          content: { application/json: { schema: { $ref: '#/components/schemas/CourierLocation' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    get:
+      summary: Lire la dernière position d'un livreur
+      parameters:
+        - $ref: '#/components/parameters/CourierId'
+      responses:
+        '200':
+          description: Dernière position connue
+          content: { application/json: { schema: { $ref: '#/components/schemas/CourierLocation' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
 components:
   parameters:
+    CourierId:
+      name: courierId
+      in: path
+      required: true
+      schema: { type: integer }
     OrderId:
       name: orderId
       in: path
@@ -210,11 +254,11 @@ components:
               name: { type: string }
               quantity: { type: integer }
               unitPriceCents: { type: integer }
-        totalCents: { type: integer, description: Montant à payer, remise déjà déduite }
+        totalCents: { type: integer, description: "Montant à payer, remise déjà déduite" }
         createdAt: { type: string, format: date-time }
-        subtotalCents: { type: integer, description: (1.1.0) Total avant remise }
-        discountCents: { type: integer, description: (1.1.0) Remise en centimes, 0 sans code promo }
-        promoCode: { type: string, nullable: true, description: (1.1.0) Code appliqué, null sans code promo }
+        subtotalCents: { type: integer, description: "(1.1.0) Total avant remise" }
+        discountCents: { type: integer, description: "(1.1.0) Remise en centimes, 0 sans code promo" }
+        promoCode: { type: string, nullable: true, description: "(1.1.0) Code appliqué, null sans code promo" }
 
     Payment:
       type: object
@@ -225,6 +269,14 @@ components:
         method: { type: string }
         status: { type: string, enum: [succeeded] }
         createdAt: { type: string, format: date-time }
+
+    CourierLocation:
+      type: object
+      properties:
+        courierId: { type: integer }
+        lat: { type: number }
+        lng: { type: number }
+        updatedAt: { type: string, format: date-time }
 
     Problem:
       type: object

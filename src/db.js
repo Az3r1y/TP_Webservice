@@ -67,6 +67,18 @@ export function openDb(path = 'miamzy.db') {
     -- Filet de sécurité dans la base : jamais deux paiements réussis pour la même commande.
     CREATE UNIQUE INDEX IF NOT EXISTS uniq_payment_per_order ON payments(order_id) WHERE status = 'succeeded';
 
+    -- Étape 9 : une seule ligne par livreur, sa dernière position.
+    CREATE TABLE IF NOT EXISTS couriers (
+      id         INTEGER PRIMARY KEY,
+      first_name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS courier_locations (
+      courier_id INTEGER PRIMARY KEY REFERENCES couriers(id),
+      lat        REAL NOT NULL,
+      lng        REAL NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS idempotency_keys (
       key           TEXT PRIMARY KEY,
       request       TEXT NOT NULL,     -- ce que la clé a servi à demander, ex. "order:5001|method:card"
@@ -130,6 +142,8 @@ export function seed(db, { restaurants = 20, users = 200, orders = 5000 } = {}) 
     const orderId = insOrder.run(restoId, between(1, users), 'pending', total, createdAt).lastInsertRowid;
     for (const it of items) insItem.run(orderId, it.dish.id, it.quantity, it.dish.price);
   }
+  const insCourier = db.prepare('INSERT INTO couriers VALUES (?, ?)');
+  for (let i = 1; i <= 10; i++) insCourier.run(i, pick(FIRST));
   db.prepare("INSERT INTO promo_codes VALUES ('BIENVENUE10', 10, 1), ('MIAM20', 20, 1), ('NOEL2025', 15, 0)").run();
   db.exec('COMMIT');
 }

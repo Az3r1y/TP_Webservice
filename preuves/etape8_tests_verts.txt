@@ -2,19 +2,20 @@
 > miamzy@1.0.0 test
 > node --test
 
-✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (34.717875ms)
-✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (5.667541ms)
-✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (5.509875ms)
-✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (5.065917ms)
-✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (4.619917ms)
-✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (4.005167ms)
-✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (3.805708ms)
-✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (3.194833ms)
-ℹ tests 8
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (39.368583ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (6.598667ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (5.708583ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (6.067459ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (6.204375ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (4.08275ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (4.979208ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (4.058458ms)
+✔ livreurs : la position est remplacée, un livreur qui s'emballe reçoit 429 sans bloquer les autres (6.632958ms)
+ℹ tests 9
 ℹ suites 0
-ℹ pass 8
+ℹ pass 9
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 142.605667
+ℹ duration_ms 187.21675

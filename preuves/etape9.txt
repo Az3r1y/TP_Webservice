@@ -1,0 +1,17 @@
+=== Livreur 1 : 50 positions en 1 seconde ===
+Réponses 200 : 3
+Réponses 429 : 47
+Première réponse 429 : retry-after 5 s
+<<< {"type":"https://miamzy.example/problems/429","title":"Trop de requêtes","status":429,"detail":"Limite de 3 positions par 5 s dépassée. Réessayez dans 5 s."}
+
+=== Livreur 2 : une position toutes les 5 secondes, en même temps ===
+Envoi 1 à t = 0 s : HTTP 200 en 11.5 ms
+Envoi 2 à t = 5 s : HTTP 200 en 5.4 ms
+Envoi 3 à t = 10 s : HTTP 200 en 7.0 ms
+Temps de réponse moyen : livreur 2 = 8.0 ms, livreur 1 = 2.7 ms
+
+=== Un client lit les positions ===
+>>> GET /v1/couriers/1/location
+<<< HTTP 200 {"courierId":1,"lat":47.2186,"lng":-1.5536,"updatedAt":"2026-12-10T08:56:37.577Z"}
+>>> GET /v1/couriers/2/location
+<<< HTTP 200 {"courierId":2,"lat":47.212,"lng":-1.56,"updatedAt":"2026-12-10T08:56:47.544Z"}
