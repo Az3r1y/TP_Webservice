@@ -129,21 +129,49 @@ export function createApp({ db }) {
   });
 
   // 4. Payer une commande
+  const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
   v1.post('/orders/:orderId/payments', (req, res) => {
     const orderId = parseId(req.params.orderId, 'orderId');
+    const key = req.get('Idempotency-Key');
+    if (!key || key.length < 8 || key.length > 100) {
+      throw new ApiError(400, 'En-tête Idempotency-Key obligatoire (8 à 100 caractères). Générez un UUID par paiement et renvoyez le même en cas de nouvel essai.');
+    }
+    const method = req.body?.method;
+    const request = `order:${orderId}|method:${method}`;
+
+    // ponytail: les clés de plus de 24 h sont purgées à chaque paiement, une tâche planifiée si le volume grossit
+    db.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').run(new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString());
+
+    // Deuxième envoi (ou plus) avec la même clé : on renvoie exactement la première réponse, sans rien débiter.
+    const seen = db.prepare('SELECT * FROM idempotency_keys WHERE key = ?').get(key);
+    if (seen) {
+      if (seen.request !== request) {
+        throw new ApiError(422, 'Cette Idempotency-Key a déjà servi pour un autre paiement. Générez une nouvelle clé pour un nouveau paiement.');
+      }
+      return res.status(seen.status_code).type('application/json').send(seen.response_body);
+    }
+
     const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
     if (!order) throw new ApiError(404, `La commande ${orderId} n'existe pas.`);
-    if (req.body?.method !== 'card') {
+    if (method !== 'card') {
       throw new ApiError(422, 'Moyen de paiement invalide.', { errors: [{ field: 'method', message: 'method doit valoir "card".' }] });
     }
     if (order.status === 'paid') throw new ApiError(409, `La commande ${orderId} est déjà payée.`);
 
-    const now = new Date().toISOString();
-    const id = Number(db.prepare(
-      'INSERT INTO payments (order_id, amount_cents, method, status, created_at) VALUES (?, ?, ?, ?, ?)',
-    ).run(order.id, order.total_cents, 'card', 'succeeded', now).lastInsertRowid);
-    db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(order.id);
-    res.status(201).json({ id, orderId: order.id, amountCents: order.total_cents, method: 'card', status: 'succeeded', createdAt: now });
+    // Paiement, statut de la commande et clé enregistrés ensemble : tout ou rien.
+    // node:sqlite est synchrone, donc deux requêtes ne peuvent pas s'intercaler entre la lecture de la clé et cette écriture.
+    const body = transaction(() => {
+      const now = new Date().toISOString();
+      const id = Number(db.prepare(
+        'INSERT INTO payments (order_id, amount_cents, method, status, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).run(order.id, order.total_cents, method, 'succeeded', now).lastInsertRowid);
+      db.prepare("UPDATE orders SET status = 'paid' WHERE id = ?").run(order.id);
+      const payment = { id, orderId: order.id, amountCents: order.total_cents, method, status: 'succeeded', createdAt: now };
+      db.prepare('INSERT INTO idempotency_keys VALUES (?, ?, ?, ?, ?)').run(key, request, 201, JSON.stringify(payment), now);
+      return JSON.stringify(payment);
+    });
+    res.status(201).type('application/json').send(body);
   });
 
   // 5. Consulter le profil d'un utilisateur

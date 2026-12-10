@@ -76,6 +76,40 @@ const steps = {
     log('=== Paramètre invalide ===');
     await call('GET', '/v1/orders?limit=abc');
   },
+  async 4() {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(process.env.DB_PATH || 'miamzy.db');
+    const key = '7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c';
+    const pay = (orderId, k) => call('POST', `/v1/orders/${orderId}/payments`, {
+      body: { method: 'card' }, headers: k ? { 'Idempotency-Key': k } : {},
+    });
+
+    log('=== Le même paiement envoyé 3 fois avec la même clé (commande 10) ===');
+    log();
+    const r = [await pay(10, key), await pay(10, key), await pay(10, key)];
+    log(`Les 3 réponses sont identiques : ${r.every((x) => x.status === r[0].status && x.text === r[0].text)}`);
+    log();
+    log('=== Contenu de la table payments pour la commande 10 ===');
+    log(JSON.stringify(db.prepare('SELECT * FROM payments WHERE order_id = 10').all(), null, 2));
+    log();
+    log('=== Une clé différente crée bien un nouveau paiement (commande 11) ===');
+    log();
+    await pay(11, 'a3c5e7f9-1b2d-4f6a-8c0e-9d8b7a6f5e4d');
+    log('=== Une nouvelle clé sur une commande déjà payée : refusée, pas de double débit ===');
+    log();
+    await pay(10, 'b4d6f8a0-2c3e-4a7b-9d1f-0e9c8b7a6f5e');
+    log('=== La même clé réutilisée pour une autre commande ===');
+    log();
+    await pay(12, key);
+    log('=== Un paiement sans clé ===');
+    log();
+    await pay(12);
+    log('=== Table payments complète ===');
+    log(JSON.stringify(db.prepare('SELECT * FROM payments ORDER BY id').all(), null, 2));
+    log();
+    log('=== Table idempotency_keys ===');
+    log(JSON.stringify(db.prepare('SELECT key, request, status_code, created_at FROM idempotency_keys').all(), null, 2));
+  },
 };
 
 const step = process.argv[2];

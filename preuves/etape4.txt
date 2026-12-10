@@ -1,0 +1,114 @@
+=== Le même paiement envoyé 3 fois avec la même clé (commande 10) ===
+
+>>> POST /v1/orders/10/payments
+>>> Idempotency-Key: 7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":1,"orderId":10,"amountCents":8700,"method":"card","status":"succeeded","createdAt":"2026-12-10T08:52:11.493Z"}
+
+>>> POST /v1/orders/10/payments
+>>> Idempotency-Key: 7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":1,"orderId":10,"amountCents":8700,"method":"card","status":"succeeded","createdAt":"2026-12-10T08:52:11.493Z"}
+
+>>> POST /v1/orders/10/payments
+>>> Idempotency-Key: 7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":1,"orderId":10,"amountCents":8700,"method":"card","status":"succeeded","createdAt":"2026-12-10T08:52:11.493Z"}
+
+Les 3 réponses sont identiques : true
+
+=== Contenu de la table payments pour la commande 10 ===
+[
+  {
+    "id": 1,
+    "order_id": 10,
+    "amount_cents": 8700,
+    "method": "card",
+    "status": "succeeded",
+    "created_at": "2026-12-10T08:52:11.493Z"
+  }
+]
+
+=== Une clé différente crée bien un nouveau paiement (commande 11) ===
+
+>>> POST /v1/orders/11/payments
+>>> Idempotency-Key: a3c5e7f9-1b2d-4f6a-8c0e-9d8b7a6f5e4d
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":2,"orderId":11,"amountCents":4100,"method":"card","status":"succeeded","createdAt":"2026-12-10T08:52:11.502Z"}
+
+=== Une nouvelle clé sur une commande déjà payée : refusée, pas de double débit ===
+
+>>> POST /v1/orders/10/payments
+>>> Idempotency-Key: b4d6f8a0-2c3e-4a7b-9d1f-0e9c8b7a6f5e
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 409 Conflict
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/409","title":"Conflit","status":409,"detail":"La commande 10 est déjà payée."}
+
+=== La même clé réutilisée pour une autre commande ===
+
+>>> POST /v1/orders/12/payments
+>>> Idempotency-Key: 7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"Cette Idempotency-Key a déjà servi pour un autre paiement. Générez une nouvelle clé pour un nouveau paiement."}
+
+=== Un paiement sans clé ===
+
+>>> POST /v1/orders/12/payments
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 400 Bad Request
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/400","title":"Requête invalide","status":400,"detail":"En-tête Idempotency-Key obligatoire (8 à 100 caractères). Générez un UUID par paiement et renvoyez le même en cas de nouvel essai."}
+
+=== Table payments complète ===
+[
+  {
+    "id": 1,
+    "order_id": 10,
+    "amount_cents": 8700,
+    "method": "card",
+    "status": "succeeded",
+    "created_at": "2026-12-10T08:52:11.493Z"
+  },
+  {
+    "id": 2,
+    "order_id": 11,
+    "amount_cents": 4100,
+    "method": "card",
+    "status": "succeeded",
+    "created_at": "2026-12-10T08:52:11.502Z"
+  }
+]
+
+=== Table idempotency_keys ===
+[
+  {
+    "key": "7d9f2c1e-4b6a-4e8f-9c3d-2a1b0e5f6d7c",
+    "request": "order:10|method:card",
+    "status_code": 201,
+    "created_at": "2026-12-10T08:52:11.493Z"
+  },
+  {
+    "key": "a3c5e7f9-1b2d-4f6a-8c0e-9d8b7a6f5e4d",
+    "request": "order:11|method:card",
+    "status_code": 201,
+    "created_at": "2026-12-10T08:52:11.502Z"
+  }
+]

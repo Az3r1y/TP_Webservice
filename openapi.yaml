@@ -106,6 +106,8 @@ paths:
       description: |
         L'en-tête `Idempotency-Key` est obligatoire. C'est le client qui la fabrique (un UUID par paiement).
         Renvoyer la même demande avec la même clé renvoie exactement la même réponse, sans nouveau débit.
+        La clé est gardée 24 h. Sans clé : 400. Clé déjà utilisée pour une autre commande : 422.
+        Nouvelle clé sur une commande déjà payée : 409.
       parameters:
         - $ref: '#/components/parameters/OrderId'
         - name: Idempotency-Key

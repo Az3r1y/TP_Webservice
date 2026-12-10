@@ -55,6 +55,16 @@ export function openDb(path = 'miamzy.db') {
       status       TEXT NOT NULL,
       created_at   TEXT NOT NULL
     );
+    -- Filet de sécurité dans la base : jamais deux paiements réussis pour la même commande.
+    CREATE UNIQUE INDEX IF NOT EXISTS uniq_payment_per_order ON payments(order_id) WHERE status = 'succeeded';
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key           TEXT PRIMARY KEY,
+      request       TEXT NOT NULL,     -- ce que la clé a servi à demander, ex. "order:5001|method:card"
+      status_code   INTEGER NOT NULL,
+      response_body TEXT NOT NULL,     -- la réponse exacte, renvoyée telle quelle aux envois suivants
+      created_at    TEXT NOT NULL
+    );
   `);
   return db;
 }
