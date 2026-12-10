@@ -1,4 +1,4 @@
-# Journal de prompts — Groupe : ..............
+# Journal de prompts — Groupe : Envel, Soann et Dario
 
 On a utilisé Claude (Claude Code) pour écrire l'API. On lui a donné le sujet complet en lui demandant de faire tout le TP étape par étape, avec Node, Express et SQLite. Chaque étape a son propre commit, donc `git log` montre dans quel ordre on a avancé.
 

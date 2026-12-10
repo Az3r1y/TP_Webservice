@@ -1,4 +1,4 @@
-# Journal de décisions — Groupe : ..............
+# Journal de décisions — Groupe : Envel, Soann et Dario
 
 Langage et framework choisis : JavaScript, Node.js 24 avec Express 5
 Base de données choisie : SQLite (le module `node:sqlite` est déjà inclus dans Node)
