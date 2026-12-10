@@ -45,6 +45,7 @@ Une seule commande, aucune base à préparer : chaque test démarre sa propre AP
 | Limite de débit | 429 + `Retry-After`, aucune requête SQL exécutée pour la requête refusée, un autre client reçoit 200. |
 | Code promo | Remise de 10 % appliquée une seule fois. Sans code, total = sous-total. |
 | Création de commande | 201 + `Location`. Un `totalCents` envoyé par le client est ignoré : le prix vient de la carte. |
+| Livreurs (bonus) | La position est remplacée. Au-delà de 3 positions par 5 s : 429, et un autre livreur n'est pas freiné. |
 
 `preuves/etape8_tests_rouges_sabotage.txt` montre que chaque protection retirée fait échouer son test.
 
@@ -57,9 +58,10 @@ journal_prompts.md      l'utilisation de l'IA
 src/app.js              les routes
 src/errors.js           le format unique des erreurs
 src/rateLimit.js        la limite de débit
+src/couriers.js         la position des livreurs (bonus)
 src/db.js               le schéma et les données de test
 test/api.test.js        les tests
 preuves/                les captures de chaque étape
 ```
 
-Les captures se régénèrent avec l'API lancée : `node preuves/capture.js <étape>` (étapes 1, 2, 3, 4, 5, 7) et `node preuves/boucle_200.js` (étape 6).
+Les captures se régénèrent avec l'API lancée : `node preuves/capture.js <étape>` (étapes 1, 2, 3, 4, 5, 7), `node preuves/boucle_200.js` (étape 6) et `node preuves/livreurs.js` (étape 9). Ces deux derniers lancent l'API eux-mêmes.
