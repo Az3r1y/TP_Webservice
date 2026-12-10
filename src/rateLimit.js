@@ -1,8 +1,8 @@
 import { sendProblem } from './errors.js';
 
 // Fenêtre fixe : chaque client a droit à `max` requêtes par fenêtre de `windowMs`.
-// ponytail: compteur en mémoire, propre à ce processus. Sur 3 serveurs, chaque serveur aurait son compteur
-// (limite réelle x3) : il faudrait un compteur partagé dans Redis (INCR + EXPIRE). Voir journal, étape 6.
+// Le compteur est en mémoire, donc il marche pour un seul serveur. Avec 3 serveurs, chacun aurait le sien
+// et un client aurait droit à 3 fois plus. Il faudrait alors un compteur partagé dans Redis (voir le journal, étape 6).
 export function rateLimit({ max, windowMs, key = (req) => req.ip, unit = 'requêtes' }) {
   const hits = new Map(); // clé client -> { count, resetAt }
 

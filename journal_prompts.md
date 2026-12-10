@@ -1,105 +1,107 @@
 # Journal de prompts — Groupe : ..............
 
-L'API a été écrite avec Claude (Claude Code), à partir du sujet complet et de la consigne « tout le TP, étape par étape, Node + Express + SQLite ». Chaque étape a été commitée à part : `git log` montre l'ordre.
+On a utilisé Claude (Claude Code) pour écrire l'API. On lui a donné le sujet complet en lui demandant de faire tout le TP étape par étape, avec Node, Express et SQLite. Chaque étape a son propre commit, donc `git log` montre dans quel ordre on a avancé.
 
 ## Étape 0
 **Ce qu'on a demandé à l'IA :**
-> Le sujet complet du TP Miamzy, avec la consigne « Tout le TP step by step » et le choix Node + Express + SQLite.
+> Le sujet complet du TP Miamzy, avec « Tout le TP step by step » et le choix Node + Express + SQLite.
 
 **Ce qu'elle a bien fait :**
-Elle a écrit le contrat OpenAPI et l'a commité avant le code. L'unité des prix (centimes) et le format des dates (ISO 8601) y sont précisés, avec une forme d'erreur unique.
+Elle a écrit le contrat OpenAPI et l'a commité avant le code. Elle a précisé que les prix sont en centimes et les dates au format ISO 8601, et toutes les erreurs ont la même forme.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-À l'étape 9, trois descriptions du contrat écrites entre `{ }` contenaient une virgule. En YAML, la virgule coupe la valeur en deux, et le contrat devenait faux sans aucune erreur visible. On les a mises entre guillemets. Le fichier n'a pas pu être validé automatiquement sur la machine : **à vérifier en le collant dans https://editor.swagger.io**.
+Plus tard, à l'étape 9, on s'est rendu compte que trois descriptions du contrat écrites entre `{ }` contenaient une virgule. En YAML, la virgule coupe la valeur en deux. Le contrat devenait faux sans aucun message d'erreur. On les a mises entre guillemets. On n'avait pas d'outil pour vérifier le fichier sur la machine, donc il faut encore le coller dans https://editor.swagger.io pour être sûrs.
 
 ## Étape 1
 **Ce qu'on a demandé à l'IA :**
 > Les cinq routes conformes au contrat, et 5 000 commandes de test.
 
 **Ce qu'elle a bien fait :**
-Les URL sans verbe, `/v1`, le 201 + `Location`, et un script de données avec une graine fixe (mêmes données à chaque fois).
+Il n'y a pas de verbe dans les URL et tout est sous `/v1`. La création renvoie 201 avec `Location`. Le script de données utilise toujours la même graine, donc on retrouve les mêmes données à chaque fois.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-- Sa première version de la route profil faisait `SELECT *` et renvoyait la ligne complète (e-mail, téléphone, hash). Ce n'était pas conforme au contrat, et ça a été corrigé avant le premier commit.
-- Le calcul du prix ne vérifiait ni les quantités ni que le plat appartient au restaurant. Une revue de sécurité automatique l'a signalé : corrigé à l'étape 2.
-- Les captures faites avec `curl` étaient tronquées par un outil du terminal. On les a remplacées par un script Node (`preuves/capture.js`) qui écrit les réponses en entier.
+Dans sa première version, la route du profil faisait `SELECT *` et renvoyait toute la ligne, avec l'e-mail, le téléphone et le hash. Ça ne respectait pas notre contrat. On l'a corrigé avant le premier commit.
+
+Le calcul du prix ne vérifiait pas non plus les quantités, ni que le plat était bien à la carte du restaurant. C'est une revue de sécurité automatique qui l'a vu, et on l'a corrigé à l'étape 2.
+
+Enfin, les captures faites avec `curl` étaient coupées par un outil du terminal. On les a remplacées par un petit script Node (`preuves/capture.js`) qui écrit les réponses en entier.
 
 ## Étape 2
 **Ce qu'on a demandé à l'IA :**
 > Lister toutes les façons dont les routes peuvent échouer, puis un format d'erreur unique.
 
 **Ce qu'elle a bien fait :**
-Une seule fonction `sendProblem` et un seul middleware. Les erreurs de validation sont toutes renvoyées d'un coup dans `errors`. Le JSON illisible donne 400, jamais 500.
+Il y a une seule fonction pour les erreurs et un seul middleware. Toutes les erreurs de validation arrivent d'un coup dans `errors`. Un JSON illisible donne 400, jamais 500.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-La création de commande n'annulait pas la transaction en cas d'erreur (`ROLLBACK` manquant). On a ajouté une fonction `transaction()`.
+La création de commande n'annulait pas la transaction quand une erreur arrivait au milieu (le `ROLLBACK` manquait). On a ajouté une fonction `transaction()`.
 
 ## Étape 3
 **Ce qu'on a demandé à l'IA :**
-> Pagination : défaut, maximum, curseur, et la base ne lit que la page.
+> Une pagination avec un défaut, un maximum et un curseur, et la base ne doit lire que la page demandée.
 
 **Ce qu'elle a bien fait :**
-Le curseur sur l'id, le `LIMIT` dans le SQL, et `taille + 1` lignes pour savoir s'il y a une page suivante. Elle a vérifié le plan de la requête avec `EXPLAIN QUERY PLAN`.
+Le curseur se base sur l'id et le `LIMIT` est dans le SQL. Elle lit une ligne de plus pour savoir s'il y a une page suivante. Elle a aussi vérifié avec `EXPLAIN QUERY PLAN` que la base utilise bien la clé primaire.
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Rien.
 
 ## Étape 4
 **Ce qu'on a demandé à l'IA :**
-> Paiement rejouable avec une clé d'idempotence.
+> Un paiement qu'on peut rejouer, avec une clé d'idempotence.
 
 **Ce qu'elle a bien fait :**
-La clé fabriquée par le client, la réponse stockée et renvoyée à l'identique, et tout écrit dans une seule transaction. En plus, un index unique empêche deux paiements réussis pour la même commande.
+C'est le client qui fabrique la clé. La réponse est gardée et renvoyée à l'identique, et tout est écrit dans la même transaction. Elle a aussi ajouté un index unique pour qu'une commande ne puisse jamais être payée deux fois.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Rien dans le code. **À discuter dans le groupe** : une nouvelle clé sur une commande déjà payée est refusée (409). Le sujet dit « une clé différente crée un nouveau paiement » : la preuve le montre donc sur une autre commande.
+Rien dans le code. Il reste un point à discuter entre nous. Une nouvelle clé sur une commande déjà payée est refusée avec un 409, alors que le sujet dit qu'« une clé différente crée bien un nouveau paiement ». On montre donc ce cas sur une autre commande. On trouve ça plus sûr, mais il faudra savoir le défendre à la démo.
 
 ## Étape 5
 **Ce qu'on a demandé à l'IA :**
-> Un profil qui ne renvoie ni e-mail, ni téléphone, ni mot de passe, même si on ajoute une colonne demain.
+> Un profil sans e-mail, sans téléphone et sans mot de passe, même si on ajoute une colonne demain.
 
 **Ce qu'elle a bien fait :**
-Une liste blanche dans la requête SQL (`SELECT id, first_name, created_at`), partagée par le profil et la commande.
+La requête SQL ne lit que les colonnes publiques, et c'est la même requête pour le profil et pour la commande.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Son remplacement automatique avait échoué en silence : la requête restreinte n'était pas écrite, mais le reste y faisait déjà appel. On l'a vu en relisant le fichier avec `grep`, et on l'a corrigé avant le commit.
+Une de ses modifications n'était pas passée, sans aucun message d'erreur. Le code appelait une requête qui n'existait pas encore. On l'a vu en relisant le fichier, et on l'a corrigé avant le commit.
 
 ## Étape 6
 **Ce qu'on a demandé à l'IA :**
 > Une limite de débit, avec la réponse à la question des 3 serveurs.
 
 **Ce qu'elle a bien fait :**
-Le compteur placé avant la base, et une preuve qui compte les requêtes SQL (0 pour les 429). Les deux clients sont distingués par leur vraie adresse (IPv4 et IPv6), pas par un en-tête falsifiable.
+Le compteur passe avant la base. La preuve compte les requêtes SQL, et il y en a 0 pour les 429. Les deux clients se distinguent par leur vraie adresse (une en IPv4, l'autre en IPv6) et pas par un en-tête qu'on peut falsifier.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Le message d'erreur disait « Limite global de 100 requêtes » (formulation maladroite). Corrigé.
+Le message disait « Limite global de 100 requêtes ». Ça sonnait mal, on l'a reformulé.
 
 ## Étape 7
 **Ce qu'on a demandé à l'IA :**
-> Les codes promo sans casser les applis installées.
+> Les codes promo, sans casser les applis déjà installées.
 
 **Ce qu'elle a bien fait :**
-Uniquement des ajouts, `totalCents` garde son sens, et le contrat est passé en 1.1.0.
+Elle a seulement fait des ajouts. `totalCents` veut toujours dire la même chose, et le contrat est passé en 1.1.0.
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Rien.
 
 ## Étape 8
 **Ce qu'on a demandé à l'IA :**
-> 6 tests au minimum, et la preuve qu'ils peuvent échouer.
+> Au moins 6 tests, et la preuve qu'ils peuvent échouer.
 
 **Ce qu'elle a bien fait :**
-Les tests vérifient le contenu (lignes en base, clés renvoyées, requêtes SQL), et 5 sabotages font chacun échouer le bon test.
+Les tests vérifient vraiment le contenu (lignes en base, champs renvoyés, requêtes SQL). On a fait 5 sabotages, et à chaque fois c'est le bon test qui devient rouge.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Sa première version du test « une requête refusée ne touche pas la base » ne comptait que les appels à `db.prepare`. Or l'API prépare ses requêtes au démarrage : le test serait resté vert même sans protection. On compte maintenant chaque requête exécutée. C'est exactement le piège « un test qui ne peut pas échouer ».
+Sa première version du test « une requête refusée ne touche pas la base » comptait seulement les appels à `db.prepare`. Le problème, c'est que l'API prépare ses requêtes au démarrage. Le test serait donc resté vert même sans la protection. Maintenant, on compte chaque requête exécutée. C'est exactement le piège du test qui ne peut pas échouer.
 
 ## Étape 9
 **Ce qu'on a demandé à l'IA :**
 > La position des livreurs, avec une limite par livreur.
 
 **Ce qu'elle a bien fait :**
-`PUT` + une seule ligne par livreur, et une démo avec deux livreurs en même temps.
+Elle utilise `PUT`, avec une seule ligne par livreur. La démo fait tourner deux livreurs en même temps.
 
 **Ce qu'on a dû corriger, et pourquoi :**
-Dans sa première version, la lecture des positions par les clients échappait aussi à la limite par IP. On a séparé l'envoi (limité par livreur) de la lecture (limitée par IP).
+Dans sa première version, quand un client lisait la position d'un livreur, la limite par IP ne s'appliquait pas. On a séparé l'envoi des positions, limité par livreur, et la lecture, limitée par IP.

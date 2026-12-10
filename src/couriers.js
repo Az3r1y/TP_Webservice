@@ -3,9 +3,9 @@ import { ApiError, parseId } from './errors.js';
 import { rateLimit } from './rateLimit.js';
 
 // Étape 9 : position des livreurs. Une seule position par livreur, remplacée à chaque envoi (PUT).
-// Renvoie deux routeurs : `updates` (envoi par le livreur, limité par livreur) est monté AVANT le compteur par IP,
-// pour que plusieurs livreurs derrière la même adresse ne se bloquent pas entre eux ; `reads` (lecture par un client)
-// est monté après, sous la limite par IP comme les autres routes.
+// On renvoie deux routeurs. `updates` sert aux livreurs pour envoyer leur position. Il passe avant le compteur par IP,
+// comme ça des livreurs qui ont la même adresse ne se bloquent pas entre eux. `reads` sert aux clients pour lire
+// la position, et il reste sous la limite par IP comme les autres routes.
 export function couriersRouters(db, limits = {}) {
   const updates = express.Router();
   const reads = express.Router();

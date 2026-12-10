@@ -166,7 +166,7 @@ export function createApp({ db, limits = {} }) {
     const method = req.body?.method;
     const request = `order:${orderId}|method:${method}`;
 
-    // ponytail: les clés de plus de 24 h sont purgées à chaque paiement, une tâche planifiée si le volume grossit
+    // On supprime les clés de plus de 24 h à chaque paiement. S'il y a beaucoup de paiements, il faudra une tâche à part.
     db.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').run(new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString());
 
     // Deuxième envoi (ou plus) avec la même clé : on renvoie exactement la première réponse, sans rien débiter.

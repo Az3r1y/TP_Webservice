@@ -90,7 +90,7 @@ export function openDb(path = 'miamzy.db') {
   return db;
 }
 
-// Générateur pseudo-aléatoire déterministe : les mêmes données à chaque seed.
+// Tirage au hasard, mais toujours avec la même graine : on obtient les mêmes données à chaque seed.
 function rng(seed) {
   return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 }
@@ -113,7 +113,7 @@ export function seed(db, { restaurants = 20, users = 200, orders = 5000 } = {}) 
     const last = pick(LAST);
     insUser.run(i, first, last, `${first}.${last}.${i}@mail.test`.toLowerCase(),
       `06 ${between(10, 99)} ${between(10, 99)} ${between(10, 99)} ${between(10, 99)}`,
-      // ponytail: faux hash bcrypt pour les données de test, aucune vraie authentification avant le bloc 2
+      // Faux hash pour les données de test : il n'y a pas encore de connexion (ce sera le bloc 2)
       `$2b$10$${Buffer.from(`pwd-${i}`).toString('base64')}`,
       `${between(1, 120)} rue de la Paix, ${pick(CITIES)}`,
       new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString());
