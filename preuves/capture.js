@@ -53,6 +53,29 @@ const steps = {
     await call('GET', '/v1/users/123456');
     await call('DELETE', '/v1/orders/1');
   },
+  async 3() {
+    const summary = async (path) => {
+      const r = await call('GET', path, { quiet: true });
+      log(`>>> GET ${path}`);
+      log(`<<< HTTP ${r.status}`);
+      if (r.status !== 200) { log(`<<< ${r.text}`); log(); return r; }
+      const ids = r.json.data.map((o) => o.id);
+      log(`<<< ${ids.length} commandes (id ${ids[0]} à ${ids[ids.length - 1]}), nextCursor = ${JSON.stringify(r.json.nextCursor)}`);
+      log(`<<< première commande : ${JSON.stringify(r.json.data[0])}`);
+      log();
+      return r;
+    };
+    log('=== Sans paramètre : une page de 20, pas 5 000 commandes ===');
+    const first = await summary('/v1/orders');
+    log('=== La page suivante, avec le curseur ===');
+    await summary(`/v1/orders?cursor=${first.json.nextCursor}`);
+    log('=== On demande 100 000 éléments : plafonné à 100 ===');
+    await summary('/v1/orders?limit=100000');
+    log('=== Dernière page : nextCursor vaut null ===');
+    await summary('/v1/orders?limit=5&cursor=4');
+    log('=== Paramètre invalide ===');
+    await call('GET', '/v1/orders?limit=abc');
+  },
 };
 
 const step = process.argv[2];

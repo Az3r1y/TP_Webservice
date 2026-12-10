@@ -74,9 +74,32 @@ export function createApp({ db }) {
   }
 
   // 1. Lister les commandes
+  const DEFAULT_LIMIT = 20;
+  const MAX_LIMIT = 100;
+  const listOrders = db.prepare(`
+    SELECT id, restaurant_id, user_id, status, total_cents, created_at
+    FROM orders
+    WHERE id < ?
+    ORDER BY id DESC
+    LIMIT ?`);
+
   v1.get('/orders', (req, res) => {
-    const orders = db.prepare('SELECT * FROM orders ORDER BY id DESC').all();
-    res.json({ data: orders.map(toOrderSummary) });
+    const limit = req.query.limit === undefined ? DEFAULT_LIMIT : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new ApiError(400, `limit doit être un entier positif (maximum ${MAX_LIMIT}), reçu « ${req.query.limit} ».`);
+    }
+    const cursor = req.query.cursor === undefined ? Number.MAX_SAFE_INTEGER : Number(req.query.cursor);
+    if (!Number.isInteger(cursor) || cursor < 1) {
+      throw new ApiError(400, 'cursor invalide : utilisez la valeur nextCursor renvoyée par la page précédente.');
+    }
+    const pageSize = Math.min(limit, MAX_LIMIT);
+    // On lit un élément de plus que la page pour savoir s'il reste une page suivante.
+    const rows = listOrders.all(cursor, pageSize + 1);
+    const page = rows.slice(0, pageSize);
+    res.json({
+      data: page.map(toOrderSummary),
+      nextCursor: rows.length > pageSize ? String(page[page.length - 1].id) : null,
+    });
   });
 
   // 2. Consulter une commande

@@ -1,0 +1,30 @@
+=== Sans paramètre : une page de 20, pas 5 000 commandes ===
+>>> GET /v1/orders
+<<< HTTP 200
+<<< 20 commandes (id 5000 à 4981), nextCursor = "4981"
+<<< première commande : {"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}
+
+=== La page suivante, avec le curseur ===
+>>> GET /v1/orders?cursor=4981
+<<< HTTP 200
+<<< 20 commandes (id 4980 à 4961), nextCursor = "4961"
+<<< première commande : {"id":4980,"restaurantId":13,"userId":15,"status":"pending","totalCents":5990,"createdAt":"2026-04-14T17:30:00.000Z"}
+
+=== On demande 100 000 éléments : plafonné à 100 ===
+>>> GET /v1/orders?limit=100000
+<<< HTTP 200
+<<< 100 commandes (id 5000 à 4901), nextCursor = "4901"
+<<< première commande : {"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}
+
+=== Dernière page : nextCursor vaut null ===
+>>> GET /v1/orders?limit=5&cursor=4
+<<< HTTP 200
+<<< 3 commandes (id 3 à 1), nextCursor = null
+<<< première commande : {"id":3,"restaurantId":10,"userId":172,"status":"pending","totalCents":950,"createdAt":"2026-01-01T01:00:00.000Z"}
+
+=== Paramètre invalide ===
+>>> GET /v1/orders?limit=abc
+<<< HTTP 400 Bad Request
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/400","title":"Requête invalide","status":400,"detail":"limit doit être un entier positif (maximum 100), reçu « abc »."}
+
