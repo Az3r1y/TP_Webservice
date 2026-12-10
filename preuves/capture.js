@@ -110,6 +110,26 @@ const steps = {
     log('=== Table idempotency_keys ===');
     log(JSON.stringify(db.prepare('SELECT key, request, status_code, created_at FROM idempotency_keys').all(), null, 2));
   },
+  async 5() {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(process.env.DB_PATH || 'miamzy.db');
+    log('=== Les colonnes de la table users en base ===');
+    log(db.prepare('PRAGMA table_info(users)').all().map((c) => `${c.name} (${c.type})`).join(', '));
+    log();
+    log('=== La ligne complète de l\'utilisateur 42 en base ===');
+    log(JSON.stringify(db.prepare('SELECT * FROM users WHERE id = 42').get(), null, 2));
+    log();
+    log('=== Ce que renvoie la route du profil ===');
+    log();
+    const profile = await call('GET', '/v1/users/42');
+    log('=== Ce que renvoie une commande (l\'utilisateur est inclus) ===');
+    log();
+    const order = await call('GET', '/v1/orders/5000');
+    const list = await call('GET', '/v1/orders?limit=2');
+    const leaks = ['email', 'phone', 'password', 'address', 'last_name', 'lastName'];
+    const all = profile.text + order.text + list.text;
+    log(`Champs sensibles trouvés dans les trois réponses : ${leaks.filter((f) => all.includes(f)).join(', ') || 'aucun'}`);
+  },
 };
 
 const step = process.argv[2];

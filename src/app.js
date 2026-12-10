@@ -20,7 +20,10 @@ export function createApp({ db }) {
     }
   }
 
-  const toPublicUser =(u) => ({ id: u.id, firstName: u.first_name, memberSince: u.created_at });
+  // Liste blanche : seules ces colonnes sont lues dans users. Une colonne ajoutée demain (e-mail, téléphone,
+  // mot de passe, adresse…) ne sort jamais, sauf si on l'ajoute ici volontairement.
+  const findPublicUser = db.prepare('SELECT id, first_name, created_at FROM users WHERE id = ?');
+  const toPublicUser = (u) => ({ id: u.id, firstName: u.first_name, memberSince: u.created_at });
 
   const toOrderSummary = (o) => ({
     id: o.id, restaurantId: o.restaurant_id, userId: o.user_id,
@@ -31,7 +34,7 @@ export function createApp({ db }) {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
     if (!o) throw new ApiError(404, `La commande ${id} n'existe pas.`);
     const restaurant = db.prepare('SELECT id, name FROM restaurants WHERE id = ?').get(o.restaurant_id);
-    const user = toPublicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(o.user_id));
+    const user = toPublicUser(findPublicUser.get(o.user_id));
     const items = db.prepare(`
       SELECT oi.dish_id AS dishId, d.name, oi.quantity, oi.unit_price_cents AS unitPriceCents
       FROM order_items oi JOIN dishes d ON d.id = oi.dish_id WHERE oi.order_id = ?`).all(id);
@@ -177,7 +180,7 @@ export function createApp({ db }) {
   // 5. Consulter le profil d'un utilisateur
   v1.get('/users/:userId', (req, res) => {
     const userId = parseId(req.params.userId, 'userId');
-    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    const user = findPublicUser.get(userId);
     if (!user) throw new ApiError(404, `L'utilisateur ${userId} n'existe pas.`);
     res.json(toPublicUser(user));
   });

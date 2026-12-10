@@ -1,0 +1,35 @@
+=== Les colonnes de la table users en base ===
+id (INTEGER), first_name (TEXT), last_name (TEXT), email (TEXT), phone (TEXT), password_hash (TEXT), address (TEXT), created_at (TEXT)
+
+=== La ligne complète de l'utilisateur 42 en base ===
+{
+  "id": 42,
+  "first_name": "Karim",
+  "last_name": "Thomas",
+  "email": "karim.thomas.42@mail.test",
+  "phone": "06 47 37 15 46",
+  "password_hash": "$2b$10$cHdkLTQy",
+  "address": "32 rue de la Paix, Bordeaux",
+  "created_at": "2025-02-12T00:00:00.000Z"
+}
+
+=== Ce que renvoie la route du profil ===
+
+>>> GET /v1/users/42
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"}
+
+=== Ce que renvoie une commande (l'utilisateur est inclus) ===
+
+>>> GET /v1/orders/5000
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":5000,"status":"pending","restaurant":{"id":15,"name":"Poké Dubois"},"user":{"id":118,"firstName":"Tom","memberSince":"2025-04-29T00:00:00.000Z"},"items":[{"dishId":72,"name":"Plat signature","quantity":1,"unitPriceCents":750}],"totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}
+
+>>> GET /v1/orders?limit=2
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"},{"id":4999,"restaurantId":17,"userId":156,"status":"pending","totalCents":4000,"createdAt":"2026-04-15T03:00:00.000Z"}],"nextCursor":"4999"}
+
+Champs sensibles trouvés dans les trois réponses : aucun
