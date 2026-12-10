@@ -1,0 +1,28 @@
+>>> GET /v1/orders/5000
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":5000,"status":"pending","restaurant":{"id":15,"name":"Poké Dubois"},"user":{"id":118,"firstName":"Tom","memberSince":"2025-04-29T00:00:00.000Z"},"items":[{"dishId":72,"name":"Plat signature","quantity":1,"unitPriceCents":750}],"totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":42,"items":[{"dishId":1,"quantity":2}]}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/orders/5001
+<<< {"id":5001,"status":"pending","restaurant":{"id":1,"name":"Kebab Leroy"},"user":{"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"},"items":[{"dishId":1,"name":"Menu du jour","quantity":2,"unitPriceCents":1000}],"totalCents":2000,"createdAt":"2026-12-10T08:50:03.342Z"}
+
+>>> POST /v1/orders/5001/payments
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":1,"orderId":5001,"amountCents":2000,"method":"card","status":"succeeded","createdAt":"2026-12-10T08:50:03.344Z"}
+
+>>> GET /v1/users/42
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":42,"firstName":"Karim","memberSince":"2025-02-12T00:00:00.000Z"}
+
+>>> GET /v1/orders
+<<< HTTP 200, 5001 commandes renvoyées. Les deux premières :
+<<< [{"id":5001,"restaurantId":1,"userId":42,"status":"paid","totalCents":2000,"createdAt":"2026-12-10T08:50:03.342Z"},{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}]
