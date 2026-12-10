@@ -52,9 +52,10 @@ Dans `preuves/etape8_tests_rouges_sabotage.txt`, on a cassé les protections une
 ## Organisation
 
 ```
+REPONSES.md             nos réponses aux 10 études de cas (partie 1)
 openapi.yaml            le contrat, écrit avant le code
-journal_decisions.md    ce qu'on a décidé à chaque étape
-journal_prompts.md      comment on a utilisé l'IA
+DECISIONS.md            ce qu'on a décidé à chaque étape
+PROMPTS.md              comment on a utilisé l'IA
 src/app.js              les routes
 src/errors.js           le format des erreurs
 src/rateLimit.js        la limite de débit
