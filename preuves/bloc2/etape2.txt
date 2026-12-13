@@ -1,0 +1,109 @@
+=== Connexion avec les bons identifiants (Alice) ===
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"••••••••"}
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"accessToken":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwMjkzLCJleHAiOjE3OTcxODExOTMsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.oGKgf1WVvKn8RkEi0Dp9JWPQvrNLN7qGev3vu5fvPdM","tokenType":"Bearer","expiresIn":900}
+
+Contenu du jeton, décodé (la partie du milieu) :
+{
+  "role": "client",
+  "iat": 1797180293,
+  "exp": 1797181193,
+  "aud": "miamzy-app",
+  "iss": "miamzy-api",
+  "sub": "201"
+}
+Durée de vie : exp - iat = 900 secondes (15 minutes)
+
+=== Mauvais mot de passe pour un compte qui existe ===
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"pas-le-bon-mot-de-passe"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+=== Un e-mail qui n'existe pas ===
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"personne@miamzy.test","password":"pas-le-bon-mot-de-passe"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+Les deux réponses sont identiques (code et corps) : true
+
+=== Les routes du TP 1 sans jeton ===
+
+>>> GET /v1/orders
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+>>> GET /v1/orders/1
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+>>> POST /v1/restaurants/1/orders
+>>> Content-Type: application/json
+>>> {"userId":201,"items":[{"dishId":1,"quantity":1}]}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+>>> POST /v1/orders/1/payments
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+>>> GET /v1/users/201
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+>>> PUT /v1/couriers/203/location
+>>> Content-Type: application/json
+>>> {"lat":47.2,"lng":-1.55}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+=== Une route du TP 1 avec le jeton d'Alice : le jeton est accepté ===
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwMjkzLCJleHAiOjE3OTcxODExOTMsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.oGKgf1WVvKn8RkEi0Dp9JWPQvrNLN7qGev3vu5fvPdM
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}],"nextCursor":"5000"}
+
+=== Un jeton expiré ===
+On fabrique un jeton d'Alice valable 1 seconde, avec la même clé et la même fonction que la route de connexion.
+(La durée est réglable avec JWT_TTL_SECONDS pour tester sans attendre 15 minutes.) On attend 2 secondes.
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwMjkzLCJleHAiOjE3OTcxODAyOTQsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.lnFc4l8vy0klZQ0pIunLbY7tt5VUTZdOtKL5_of5gew
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}],"nextCursor":"5000"}
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwMjkzLCJleHAiOjE3OTcxODAyOTQsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.lnFc4l8vy0klZQ0pIunLbY7tt5VUTZdOtKL5_of5gew
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton expiré : reconnectez-vous avec POST /v1/auth/login."}
+

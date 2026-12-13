@@ -1,6 +1,69 @@
 import express from 'express';
+import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { ApiError } from './errors.js';
+
+// Bloc 2, étape 2 : jetons signés HS256, 15 minutes au plus.
+const ALGORITHM = 'HS256';
+const ISSUER = 'miamzy-api';
+const AUDIENCE = 'miamzy-app';
+export const MAX_TOKEN_TTL_SECONDS = 15 * 60;
+
+export function checkTokenConfig({ jwtSecret, tokenTtlSeconds }) {
+  if (typeof jwtSecret !== 'string' || jwtSecret.length < 32) {
+    throw new Error('JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example.');
+  }
+  if (!Number.isInteger(tokenTtlSeconds) || tokenTtlSeconds < 1 || tokenTtlSeconds > MAX_TOKEN_TTL_SECONDS) {
+    throw new Error(`La durée de vie du jeton doit être un entier entre 1 et ${MAX_TOKEN_TTL_SECONDS} secondes.`);
+  }
+}
+
+// Dans le jeton : l'id (sub) et le rôle, plus les champs standard (iat, exp, iss, aud). Rien d'autre.
+export function issueUserToken(user, { jwtSecret, tokenTtlSeconds }) {
+  return jwt.sign({ role: user.role }, jwtSecret, {
+    algorithm: ALGORITHM, subject: String(user.id), expiresIn: tokenTtlSeconds, issuer: ISSUER, audience: AUDIENCE,
+  });
+}
+
+const unauthorized = (detail, error = 'invalid_token') => new ApiError(401, detail, {
+  headers: { 'WWW-Authenticate': `Bearer error="${error}"` },
+});
+
+// Vérifie le jeton et renvoie qui appelle. On VÉRIFIE (signature, algorithme, expiration, émetteur), on ne fait pas que lire.
+// Le rôle utilisé ensuite vient de la base, pas du jeton : un compte supprimé ou rétrogradé perd ses droits tout de suite.
+export function makeAuthenticator({ db, jwtSecret }) {
+  const findUser = db.prepare('SELECT id, role FROM users WHERE id = ?');
+  return function authenticate(req) {
+    const [scheme, token, extra] = (req.get('Authorization') ?? '').split(' ');
+    if (scheme !== 'Bearer' || !token || extra !== undefined) {
+      throw new ApiError(401, 'Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l\'en-tête Authorization: Bearer <jeton>.', {
+        headers: { 'WWW-Authenticate': 'Bearer' },
+      });
+    }
+    let claims;
+    try {
+      claims = jwt.verify(token, jwtSecret, { algorithms: [ALGORITHM], issuer: ISSUER, audience: AUDIENCE });
+    } catch (err) {
+      if (err.name === 'TokenExpiredError') throw unauthorized('Jeton expiré : reconnectez-vous avec POST /v1/auth/login.');
+      throw unauthorized('Jeton invalide.');
+    }
+    const user = findUser.get(Number(claims.sub));
+    if (!user) throw unauthorized('Jeton invalide.');
+    return { id: user.id, role: user.role };
+  };
+}
+
+// Garde à placer en tête de chaque route : authentifie, puis vérifie le rôle.
+export function makeAllow(authenticate) {
+  return function allow(...roles) {
+    return function guard(req, res, next) {
+      req.auth = authenticate(req);
+      if (!roles.includes(req.auth.role)) throw new ApiError(403, 'Votre rôle ne permet pas cette action.');
+      next();
+    };
+  };
+}
 
 // Bloc 2, étape 1 : ce qu'un utilisateur voit de son propre compte. Jamais le hash du mot de passe.
 const findAccount = 'SELECT id, first_name, last_name, email, phone, address, role, created_at FROM users WHERE id = ?';
@@ -12,8 +75,24 @@ export const toAccount = (u) => ({
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-export function authRoutes({ db, bcryptCost = 12 }) {
+export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds }) {
   const router = express.Router();
+  // Hash d'un mot de passe aléatoire : quand l'e-mail n'existe pas, on compare quand même avec lui.
+  // La réponse prend alors le même temps que pour un vrai compte, et le temps ne dit pas si le compte existe.
+  const dummyHash = bcrypt.hashSync(randomBytes(32).toString('hex'), bcryptCost);
+  const credentialsByEmail = db.prepare('SELECT id, role, password_hash FROM users WHERE email = ?');
+
+  router.post('/auth/login', async (req, res) => {
+    const { email, password } = req.body ?? {};
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      throw new ApiError(400, 'Envoyez { "email": "...", "password": "..." }.');
+    }
+    const user = credentialsByEmail.get(email.trim().toLowerCase());
+    const ok = await bcrypt.compare(password, user?.password_hash ?? dummyHash);
+    // Même code, même message, que le compte existe ou non : la réponse ne dit pas quel e-mail est inscrit.
+    if (!user || !ok) throw new ApiError(401, 'E-mail ou mot de passe incorrect.');
+    res.json({ accessToken: issueUserToken(user, { jwtSecret, tokenTtlSeconds }), tokenType: 'Bearer', expiresIn: tokenTtlSeconds });
+  });
   const accountById = db.prepare(findAccount);
   const emailTaken = db.prepare('SELECT 1 FROM users WHERE email = ?');
   // Le rôle est écrit en dur dans la requête : ce que le client envoie n'est jamais lu pour le rôle.

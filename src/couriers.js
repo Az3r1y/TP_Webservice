@@ -6,7 +6,7 @@ import { rateLimit } from './rateLimit.js';
 // On renvoie deux routeurs. `updates` sert aux livreurs pour envoyer leur position. Il passe avant le compteur par IP,
 // comme ça des livreurs qui ont la même adresse ne se bloquent pas entre eux. `reads` sert aux clients pour lire
 // la position, et il reste sous la limite par IP comme les autres routes.
-export function couriersRouters(db, limits = {}) {
+export function couriersRouters(db, limits, { allow, ANY }) {
   const updates = express.Router();
   const reads = express.Router();
   // Un téléphone envoie sa position toutes les 5 s : 3 envois par fenêtre de 5 s laissent de la marge pour un nouvel essai.
@@ -22,7 +22,7 @@ export function couriersRouters(db, limits = {}) {
   const findLocation = db.prepare('SELECT * FROM courier_locations WHERE courier_id = ?');
   const toLocation = (l) => ({ courierId: l.courier_id, lat: l.lat, lng: l.lng, updatedAt: l.updated_at });
 
-  updates.put('/couriers/:courierId/location', perCourier, express.json(), (req, res) => {
+  updates.put('/couriers/:courierId/location', allow(...ANY), perCourier, express.json(), (req, res) => {
     const courierId = parseId(req.params.courierId, 'courierId');
     if (!findCourier.get(courierId)) throw new ApiError(404, `Le livreur ${courierId} n'existe pas.`);
     const { lat, lng } = req.body ?? {};
@@ -35,7 +35,7 @@ export function couriersRouters(db, limits = {}) {
     res.json(toLocation(findLocation.get(courierId)));
   });
 
-  reads.get('/couriers/:courierId/location', (req, res) => {
+  reads.get('/couriers/:courierId/location', allow(...ANY), (req, res) => {
     const courierId = parseId(req.params.courierId, 'courierId');
     if (!findCourier.get(courierId)) throw new ApiError(404, `Le livreur ${courierId} n'existe pas.`);
     const location = findLocation.get(courierId);

@@ -2,19 +2,24 @@ import express from 'express';
 import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
-import { authRoutes } from './auth.js';
+import { authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS } from './auth.js';
 
-export function createApp({ db, limits = {}, bcryptCost = 12 }) {
+export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTtlSeconds = MAX_TOKEN_TTL_SECONDS }) {
+  // Sans clé de signature correcte, l'API refuse de démarrer plutôt que de tourner sans protection.
+  checkTokenConfig({ jwtSecret, tokenTtlSeconds });
+  const allow = makeAllow(makeAuthenticator({ db, jwtSecret }));
+  const ANY = ['client', 'courier', 'admin'];
+
   const app = express();
   app.disable('x-powered-by');
-  const couriers = couriersRouters(db, limits);
+  const couriers = couriersRouters(db, limits, { allow, ANY });
   app.use('/v1', couriers.updates); // Étape 9 : limité par livreur, pas par IP (voir src/couriers.js)
   // Avant tout le reste, y compris la lecture du JSON : une requête refusée coûte le moins possible.
   app.use(rateLimit({ max: 100, windowMs: 60_000, ...limits.global }));
   app.use(express.json());
   const v1 = express.Router();
   app.use('/v1', v1);
-  v1.use(authRoutes({ db, bcryptCost }));
+  v1.use(authRoutes({ db, bcryptCost, jwtSecret, tokenTtlSeconds }));
   v1.use(couriers.reads);
 
   function transaction(fn) {
@@ -108,7 +113,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12 }) {
     ORDER BY id DESC
     LIMIT ?`);
 
-  v1.get('/orders', (req, res) => {
+  v1.get('/orders', allow(...ANY), (req, res) => {
     const limit = req.query.limit === undefined ? DEFAULT_LIMIT : Number(req.query.limit);
     if (!Number.isInteger(limit) || limit < 1) {
       throw new ApiError(400, `limit doit être un entier positif (maximum ${MAX_LIMIT}), reçu « ${req.query.limit} ».`);
@@ -128,12 +133,12 @@ export function createApp({ db, limits = {}, bcryptCost = 12 }) {
   });
 
   // 2. Consulter une commande
-  v1.get('/orders/:orderId', (req, res) => {
+  v1.get('/orders/:orderId', allow(...ANY), (req, res) => {
     res.json(getOrder(parseId(req.params.orderId, 'orderId')));
   });
 
   // 3. Créer une commande dans un restaurant
-  v1.post('/restaurants/:restaurantId/orders', (req, res) => {
+  v1.post('/restaurants/:restaurantId/orders', allow(...ANY), (req, res) => {
     const restaurantId = parseId(req.params.restaurantId, 'restaurantId');
     if (!db.prepare('SELECT 1 FROM restaurants WHERE id = ?').get(restaurantId)) {
       throw new ApiError(404, `Le restaurant ${restaurantId} n'existe pas.`);
@@ -159,7 +164,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12 }) {
   // 4. Payer une commande
   const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
-  v1.post('/orders/:orderId/payments', (req, res) => {
+  v1.post('/orders/:orderId/payments', allow(...ANY), (req, res) => {
     const orderId = parseId(req.params.orderId, 'orderId');
     const key = req.get('Idempotency-Key');
     if (!key || key.length < 8 || key.length > 100) {
@@ -203,7 +208,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12 }) {
   });
 
   // 5. Consulter le profil d'un utilisateur
-  v1.get('/users/:userId', (req, res) => {
+  v1.get('/users/:userId', allow(...ANY), (req, res) => {
     const userId = parseId(req.params.userId, 'userId');
     const user = findPublicUser.get(userId);
     if (!user) throw new ApiError(404, `L'utilisateur ${userId} n'existe pas.`);

@@ -60,3 +60,23 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Argon2 : c'est le meilleur choix d'après l'OWASP, mais le paquet `argon2` a besoin d'un module natif à compiler. `bcryptjs` est en JavaScript pur, donc rien à compiler, et bcrypt est accepté par l'OWASP.
   - Un champ `role` accepté à l'inscription « seulement si on est admin » : c'est une règle de plus à ne pas rater. Une route d'inscription qui ne sait faire que des clients ne peut pas se tromper.
   - Répondre la même chose à l'inscription que l'e-mail existe ou non. Ce serait plus discret, mais il faudrait envoyer un e-mail de confirmation, qu'on n'a pas. On renvoie 409 et c'est la limite de débit qui freine l'énumération. On en reparle à l'étape 6.
+
+## Étape 2 — Une connexion qui rend un jeton
+- **Ce qu'on a décidé :**
+  - `POST /v1/auth/login` avec `{ "email", "password" }`. Avec les bons identifiants, l'API répond 200 avec `{ accessToken, tokenType: "Bearer", expiresIn: 900 }`. Sinon, elle répond toujours 401 avec « E-mail ou mot de passe incorrect. », que le compte existe ou non.
+  - **Dans le jeton**, il n'y a que `sub` (l'id), `role`, `iat`, `exp`, `iss` (`miamzy-api`) et `aud` (`miamzy-app`). **Surtout pas** le mot de passe ni son hash, l'e-mail, le téléphone ou l'adresse, ni rien de secret.
+  - **Algorithme HS256**, avec une clé d'au moins 32 caractères qui vient de `JWT_SECRET`. À la vérification, on impose `algorithms: ['HS256']`, l'émetteur et l'audience.
+  - **Durée de vie de 15 minutes** (900 s). Elle se règle avec `JWT_TTL_SECONDS` pour les tests, mais l'API refuse de démarrer au-delà de 900 s ou sans clé correcte. À l'expiration, l'API répond 401 « Jeton expiré : reconnectez-vous » avec l'en-tête `WWW-Authenticate: Bearer error="invalid_token"`, et l'appli renvoie l'utilisateur vers la connexion.
+  - Chaque route commence par une garde, `allow(...)`. Elle lit l'en-tête `Authorization: Bearer <jeton>`, vérifie le jeton, puis **relit l'utilisateur en base** et prend son rôle dans la base. Sans jeton, l'API répond 401. Ça vaut pour les 6 routes du TP 1, y compris l'envoi de la position des livreurs.
+  - Quand l'e-mail n'existe pas, on compare quand même le mot de passe avec un hash bidon. La réponse prend alors le même temps (environ 240 ms) que pour un vrai compte.
+- **Pourquoi :**
+  - Un JWT n'est pas chiffré, il est seulement signé : n'importe qui peut lire la partie du milieu (c'est fait dans `preuves/bloc2/etape2.txt`). Il voyage dans chaque requête et peut finir dans des logs ou dans le navigateur. On n'y met donc que ce qu'il faut pour savoir qui appelle.
+  - HS256 : c'est la même API qui signe et qui vérifie. Une clé partagée suffit, et la vérification est rapide. En imposant l'algorithme, on refuse les jetons `alg: none` et les jetons signés autrement (étape 3).
+  - 15 minutes : si un jeton est volé, il ne sert pas longtemps. Il n'y a pas de liste de jetons à gérer côté serveur. Et comme on relit le rôle en base à chaque requête, un compte supprimé ou rétrogradé perd ses droits tout de suite, sans attendre l'expiration.
+  - Le même message et le même temps de réponse dans les deux cas : sinon, on retombe sur le cas 2 du bloc 2, où la différence entre les réponses dit quels e-mails sont inscrits.
+- **Ce qu'on a écarté, et pourquoi :**
+  - RS256 (une clé privée pour signer, une clé publique pour vérifier). C'est utile quand d'autres services vérifient nos jetons sans pouvoir en signer, ce qui n'est pas notre cas. Il faudrait gérer une paire de clés pour rien.
+  - Un jeton valable 24 h ou plus : un vol durerait une journée.
+  - Un « refresh token » pour renouveler le jeton sans redemander le mot de passe. C'est plus confortable, mais il faudrait le stocker, le révoquer et le faire tourner. Se reconnecter toutes les 15 minutes suffit pour le TP.
+  - Prendre le rôle dans le jeton sans relire la base. Ça économise une requête, mais un admin rétrogradé garderait ses droits jusqu'à 15 minutes.
+  - Des sessions côté serveur avec un cookie. Ça marche aussi, mais le sujet demande un jeton, et une appli mobile gère plus simplement un en-tête qu'un cookie.

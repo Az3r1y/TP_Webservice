@@ -121,3 +121,15 @@ Le rôle est écrit en dur dans la requête d'inscription, donc le client ne peu
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Rien dans le code. On a vérifié dans la capture que le mot de passe en clair n'est nulle part dans la table `users`, et qu'aucune réponse ne contient de hash.
+
+## Étape 2
+**Ce qu'on a demandé à l'IA :**
+> L'étape 2 du sujet : connexion, jeton de 15 minutes, 401 partout sans jeton.
+
+**Ce qu'elle a bien fait :**
+Elle vérifie le jeton avec l'algorithme imposé, et l'API refuse de démarrer sans clé de 32 caractères. Elle compare avec un hash bidon quand l'e-mail n'existe pas, pour que le temps de réponse ne trahisse rien. Les tests du TP 1 envoient maintenant un jeton, fabriqué avec la même fonction que la route de connexion.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Une revue de sécurité automatique a remarqué que la capture de l'étape 1 montrait les hashs bcrypt en entier. Même si le mot de passe de démo est aléatoire, un dépôt public ne doit pas les donner. Le script de preuves coupe maintenant chaque hash après le sel : on voit `$2b$12$` et le sel, pas le reste.
+
+Dans la capture, on voit aussi qu'Alice reçoit dans sa liste la commande 5000, qui n'est pas à elle. C'est normal à cette étape : l'étape 4 s'en occupe.

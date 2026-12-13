@@ -1,6 +1,8 @@
 // Toutes les erreurs de l'API passent par ici : une seule forme (RFC 9457 Problem Details).
 const TITLES = {
   400: 'Requête invalide',
+  401: 'Non authentifié',
+  403: 'Accès refusé',
   404: 'Ressource introuvable',
   409: 'Conflit',
   413: 'Requête trop volumineuse',

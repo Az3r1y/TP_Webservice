@@ -2,6 +2,7 @@
 // joue les requêtes d'une étape et écrit la requête et la réponse complètes dans preuves/bloc2/etapeN.txt.
 // Usage : node --env-file=.env preuves/bloc2/capture.js <etape>
 import { writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createApp } from '../../src/app.js';
 import { openDb, seed } from '../../src/db.js';
 import { steps } from './steps.js';
@@ -13,13 +14,16 @@ if (!DEMO_PASSWORD) throw new Error('DEMO_PASSWORD manquant : lancez le script a
 
 const out = [];
 const log = (s = '') => out.push(s);
-// Le mot de passe n'est jamais écrit dans les preuves, même quand on l'envoie.
-const hide = (s) => s.replaceAll(DEMO_PASSWORD, '••••••••');
+// Le mot de passe de démo n'est jamais écrit dans les preuves, même quand on l'envoie.
+// Les hashs bcrypt sont coupés après le sel : on voit l'algorithme et le coût, pas le hash entier.
+const hide = (s) => s.replaceAll(DEMO_PASSWORD, '••••••••')
+  .replace(/(\$2[aby]\$\d\d\$[./A-Za-z0-9]{22})[./A-Za-z0-9]{31}/g, '$1…');
 
 const db = openDb(':memory:');
 seed(db, { demoPassword: DEMO_PASSWORD });
-const { app, ...ctx } = await steps[step].setup?.({ db }) ?? {};
-const server = (app ?? createApp({ db })).listen(0);
+// Une clé de signature tirée au hasard pour cette capture : la base est en mémoire et jetée à la fin.
+const jwtSecret = randomBytes(32).toString('hex');
+const server = createApp({ db, jwtSecret, ...steps[step].options }).listen(0);
 await new Promise((resolve) => server.once('listening', resolve));
 const BASE = `http://127.0.0.1:${server.address().port}`;
 
@@ -53,7 +57,7 @@ const login = async (email, { quiet = true } = {}) => (await call('POST', '/v1/a
 })).json?.accessToken;
 
 try {
-  await steps[step].run({ call, log, db, login, DEMO_PASSWORD, ...ctx });
+  await steps[step].run({ call, log, db, login, jwtSecret });
 } finally {
   server.close();
 }
