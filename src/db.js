@@ -1,4 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
+import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 
 export function openDb(path = 'miamzy.db') {
   const db = new DatabaseSync(path);
@@ -14,7 +16,9 @@ export function openDb(path = 'miamzy.db') {
       phone         TEXT NOT NULL,
       password_hash TEXT NOT NULL,
       address       TEXT NOT NULL,
-      created_at    TEXT NOT NULL
+      created_at    TEXT NOT NULL,
+      -- Bloc 2, étape 1 : trois rôles, et la base refuse toute autre valeur.
+      role          TEXT NOT NULL DEFAULT 'client' CHECK (role IN ('client', 'courier', 'admin'))
     );
 
     CREATE TABLE IF NOT EXISTS restaurants (
@@ -39,7 +43,9 @@ export function openDb(path = 'miamzy.db') {
       created_at    TEXT NOT NULL,
       -- Étape 7 : colonnes ajoutées, avec des valeurs par défaut pour les commandes existantes.
       discount_cents INTEGER NOT NULL DEFAULT 0,
-      promo_code     TEXT REFERENCES promo_codes(code)
+      promo_code     TEXT REFERENCES promo_codes(code),
+      -- Bloc 2 : le livreur qui livre la commande (null tant qu'aucun livreur n'est attribué).
+      courier_id     INTEGER REFERENCES users(id)
     );
 
     CREATE TABLE IF NOT EXISTS promo_codes (
@@ -68,12 +74,9 @@ export function openDb(path = 'miamzy.db') {
     CREATE UNIQUE INDEX IF NOT EXISTS uniq_payment_per_order ON payments(order_id) WHERE status = 'succeeded';
 
     -- Étape 9 : une seule ligne par livreur, sa dernière position.
-    CREATE TABLE IF NOT EXISTS couriers (
-      id         INTEGER PRIMARY KEY,
-      first_name TEXT NOT NULL
-    );
+    -- Bloc 2 : un livreur est un utilisateur avec le rôle courier, il n'y a plus de table couriers à part.
     CREATE TABLE IF NOT EXISTS courier_locations (
-      courier_id INTEGER PRIMARY KEY REFERENCES couriers(id),
+      courier_id INTEGER PRIMARY KEY REFERENCES users(id),
       lat        REAL NOT NULL,
       lng        REAL NOT NULL,
       updated_at TEXT NOT NULL
@@ -101,22 +104,38 @@ const KINDS = ['Pizzeria', 'Sushi', 'Burger', 'Kebab', 'Thaï', 'Crêperie', 'Ta
 const CITIES = ['Nantes', 'Lyon', 'Paris', 'Bordeaux', 'Lille'];
 const DISHES = ['Menu du jour', 'Plat signature', 'Formule midi', 'Dessert maison', 'Boisson', 'Entrée', 'Assiette XL'];
 
-export function seed(db, { restaurants = 20, users = 200, orders = 5000 } = {}) {
+// Les comptes de démo, avec des e-mails connus. Leur mot de passe vient de DEMO_PASSWORD, jamais du code.
+export const DEMO_ACCOUNTS = [
+  { id: 201, first: 'Alice', last: 'Martin', email: 'alice@miamzy.test', role: 'client' },
+  { id: 202, first: 'Bob', last: 'Durand', email: 'bob@miamzy.test', role: 'client' },
+  { id: 203, first: 'Lina', last: 'Petit', email: 'lina.livreuse@miamzy.test', role: 'courier' },
+  { id: 204, first: 'Malik', last: 'Simon', email: 'malik.livreur@miamzy.test', role: 'courier' },
+  { id: 205, first: 'Admin', last: 'Miamzy', email: 'admin@miamzy.test', role: 'admin' },
+];
+
+export function seed(db, { restaurants = 20, users = 200, orders = 5000, demoPassword, bcryptCost = 12 } = {}) {
+  if (!demoPassword) throw new Error('DEMO_PASSWORD manquant : il faut un mot de passe pour les comptes de démo.');
   const r = rng(42);
   const pick = (arr) => arr[Math.floor(r() * arr.length)];
   const between = (min, max) => min + Math.floor(r() * (max - min + 1));
 
   db.exec('BEGIN');
-  const insUser = db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const insUser = db.prepare('INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  // Les 200 clients générés ont le hash d'un mot de passe aléatoire que personne ne connaît : ce sont des données,
+  // pas des comptes pour se connecter. Un seul hachage pour eux, sinon le seed prendrait une minute.
+  const unusableHash = bcrypt.hashSync(randomBytes(32).toString('hex'), bcryptCost);
   for (let i = 1; i <= users; i++) {
     const first = pick(FIRST);
     const last = pick(LAST);
     insUser.run(i, first, last, `${first}.${last}.${i}@mail.test`.toLowerCase(),
       `06 ${between(10, 99)} ${between(10, 99)} ${between(10, 99)} ${between(10, 99)}`,
-      // Faux hash pour les données de test : il n'y a pas encore de connexion (ce sera le bloc 2)
-      `$2b$10$${Buffer.from(`pwd-${i}`).toString('base64')}`,
+      unusableHash,
       `${between(1, 120)} rue de la Paix, ${pick(CITIES)}`,
-      new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString());
+      new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString(), 'client');
+  }
+  for (const a of DEMO_ACCOUNTS) {
+    insUser.run(a.id, a.first, a.last, a.email, '06 00 00 00 00', bcrypt.hashSync(demoPassword, bcryptCost),
+      '1 place du Commerce, Nantes', new Date(Date.UTC(2026, 0, 1)).toISOString(), a.role);
   }
 
   const insResto = db.prepare('INSERT INTO restaurants VALUES (?, ?, ?)');
@@ -142,8 +161,14 @@ export function seed(db, { restaurants = 20, users = 200, orders = 5000 } = {}) 
     const orderId = insOrder.run(restoId, between(1, users), 'pending', total, createdAt).lastInsertRowid;
     for (const it of items) insItem.run(orderId, it.dish.id, it.quantity, it.dish.price);
   }
-  const insCourier = db.prepare('INSERT INTO couriers VALUES (?, ?)');
-  for (let i = 1; i <= 10; i++) insCourier.run(i, pick(FIRST));
+  // Une commande sur 50 est à Alice, une sur 50 à Bob. Une sur 50 est payée et livrée par Lina,
+  // une sur 50 payée et livrée par Malik. Le reste des données ne change pas.
+  db.exec(`
+    UPDATE orders SET user_id = 201 WHERE id % 50 = 1;
+    UPDATE orders SET user_id = 202 WHERE id % 50 = 2;
+    UPDATE orders SET status = 'paid', courier_id = 203 WHERE id % 50 = 3;
+    UPDATE orders SET status = 'paid', courier_id = 204 WHERE id % 50 = 4;
+  `);
   db.prepare("INSERT INTO promo_codes VALUES ('BIENVENUE10', 10, 1), ('MIAM20', 20, 1), ('NOEL2025', 15, 0)").run();
   db.exec('COMMIT');
 }

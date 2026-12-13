@@ -2,8 +2,9 @@ import express from 'express';
 import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
+import { authRoutes } from './auth.js';
 
-export function createApp({ db, limits = {} }) {
+export function createApp({ db, limits = {}, bcryptCost = 12 }) {
   const app = express();
   app.disable('x-powered-by');
   const couriers = couriersRouters(db, limits);
@@ -13,6 +14,7 @@ export function createApp({ db, limits = {} }) {
   app.use(express.json());
   const v1 = express.Router();
   app.use('/v1', v1);
+  v1.use(authRoutes({ db, bcryptCost }));
   v1.use(couriers.reads);
 
   function transaction(fn) {

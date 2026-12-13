@@ -15,7 +15,7 @@ export function couriersRouters(db, limits = {}) {
     max: 3, windowMs: 5_000, unit: 'positions', key: (req) => `courier:${req.params.courierId}`, ...limits.courier,
   });
 
-  const findCourier = db.prepare('SELECT id FROM couriers WHERE id = ?');
+  const findCourier = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'courier'");
   const upsert = db.prepare(`
     INSERT INTO courier_locations (courier_id, lat, lng, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(courier_id) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, updated_at = excluded.updated_at`);

@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
 import { openDb, seed } from '../src/db.js';
 
+// Mot de passe des comptes de démo, seulement pour les tests (base en mémoire, jetée à la fin).
+const DEMO_PASSWORD = 'mot-de-passe-de-test';
+
 // Chaque test a sa propre API et sa propre base en mémoire : aucun test ne dépend d'un autre.
 async function startApi(limits = { global: { max: 10_000, windowMs: 60_000 } }) {
   const db = openDb(':memory:');
-  seed(db, { restaurants: 3, users: 50, orders: 300 });
+  seed(db, { restaurants: 3, users: 50, orders: 300, demoPassword: DEMO_PASSWORD, bcryptCost: 4 });
   // Compte chaque requête SQL exécutée par l'API (get, all, run…), même les requêtes préparées au démarrage.
   const sql = { calls: 0 };
   const realPrepare = db.prepare.bind(db);
@@ -18,7 +21,7 @@ async function startApi(limits = { global: { max: 10_000, windowMs: 60_000 } }) 
         : target[prop]),
     });
   };
-  const server = createApp({ db, limits }).listen(0, '::');
+  const server = createApp({ db, limits, bcryptCost: 4 }).listen(0, '::');
   await new Promise((resolve) => server.once('listening', resolve));
   const port = server.address().port;
   const api = (path, { method = 'GET', body, raw, headers = {}, host = '127.0.0.1' } = {}) => fetch(
@@ -172,11 +175,11 @@ test('livreurs : la position est remplacée, un livreur qui s\'emballe reçoit 4
   const put = (id, lat) => api(`/v1/couriers/${id}/location`, { method: 'PUT', body: { lat, lng: -1.55 } });
 
   const statuses = [];
-  for (let i = 0; i < 10; i++) statuses.push((await put(1, 47 + i / 100)).status);
+  for (let i = 0; i < 10; i++) statuses.push((await put(203, 47 + i / 100)).status);
   assert.deepEqual(statuses.slice(0, 3), [200, 200, 200]);
   assert.ok(statuses.slice(3).every((s) => s === 429), 'au-delà de 3 positions par 5 s : 429');
 
-  assert.equal((await put(2, 48)).status, 200, 'le livreur 2 n\'est pas freiné par le livreur 1');
-  const location = await (await api('/v1/couriers/1/location')).json();
+  assert.equal((await put(204, 48)).status, 200, 'le livreur 2 n\'est pas freiné par le livreur 1');
+  const location = await (await api('/v1/couriers/203/location')).json();
   assert.equal(location.lat, 47.02, 'une seule position gardée : la dernière acceptée');
 });

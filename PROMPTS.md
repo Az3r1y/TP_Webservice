@@ -105,3 +105,19 @@ Elle utilise `PUT`, avec une seule ligne par livreur. La démo fait tourner deux
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Dans sa première version, quand un client lisait la position d'un livreur, la limite par IP ne s'appliquait pas. On a séparé l'envoi des positions, limité par livreur, et la lecture, limitée par IP.
+
+---
+
+# Bloc 2
+
+On a continué avec Claude (Claude Code). On lui a donné le sujet du bloc 2 en entier, et chaque étape a encore son propre commit.
+
+## Étape 1
+**Ce qu'on a demandé à l'IA :**
+> Le sujet complet du bloc 2, et « on attaque le bloc 2 ».
+
+**Ce qu'elle a bien fait :**
+Le rôle est écrit en dur dans la requête d'inscription, donc le client ne peut pas le choisir. Le hash n'est même pas lu quand on relit le compte. Le mot de passe de démo vient d'une variable d'environnement, et le script de preuves le remplace par `••••••••` dans les captures.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Rien dans le code. On a vérifié dans la capture que le mot de passe en clair n'est nulle part dans la table `users`, et qu'aucune réponse ne contient de hash.

@@ -1,0 +1,95 @@
+=== La table users en base (les 5 comptes de démo et 2 clients générés) ===
+[
+  {
+    "id": 1,
+    "first_name": "Hugo",
+    "email": "hugo.petit.1@mail.test",
+    "role": "client",
+    "password_hash": "$2b$12$anV/I3Hhslri.kyOEp66tu6Ou5ZslwcnTP8pYrsyhZ2WiXEslDxE6"
+  },
+  {
+    "id": 2,
+    "first_name": "Samir",
+    "email": "samir.dubois.2@mail.test",
+    "role": "client",
+    "password_hash": "$2b$12$anV/I3Hhslri.kyOEp66tu6Ou5ZslwcnTP8pYrsyhZ2WiXEslDxE6"
+  },
+  {
+    "id": 201,
+    "first_name": "Alice",
+    "email": "alice@miamzy.test",
+    "role": "client",
+    "password_hash": "$2b$12$G2iJkEIun9XeTQsvofVosu4gP3jTmzDFifEUYnma3Gn/2ImAEMQT6"
+  },
+  {
+    "id": 202,
+    "first_name": "Bob",
+    "email": "bob@miamzy.test",
+    "role": "client",
+    "password_hash": "$2b$12$AEfdSyNUqLVkXFp8Gf3KVuAfF8YxuYVUvS0slYFZMfxZCRH.9fWre"
+  },
+  {
+    "id": 203,
+    "first_name": "Lina",
+    "email": "lina.livreuse@miamzy.test",
+    "role": "courier",
+    "password_hash": "$2b$12$lxrjy5C3O5J/clNfqraE7.M6LvtHheTLvcaC.358mznFjP8FeYw2i"
+  },
+  {
+    "id": 204,
+    "first_name": "Malik",
+    "email": "malik.livreur@miamzy.test",
+    "role": "courier",
+    "password_hash": "$2b$12$Xjd24Qm7Yv5URIoxRfJC4.4KKg61s.n4RGX1DjZoSf553pW5piLbC"
+  },
+  {
+    "id": 205,
+    "first_name": "Admin",
+    "email": "admin@miamzy.test",
+    "role": "admin",
+    "password_hash": "$2b$12$6o0dA7Y.fEQ1yR9cHDlvquD2pC0o2KYWznewmqDmcjp0XCEQChggC"
+  }
+]
+
+=== Nombre de comptes par rôle ===
+[{"role":"admin","n":1},{"role":"client","n":202},{"role":"courier","n":2}]
+
+=== Inscription en essayant de se donner le rôle admin ===
+
+>>> POST /v1/auth/register
+>>> Content-Type: application/json
+>>> {"email":"eve@mail.test","password":"un-mot-de-passe-solide","firstName":"Eve","lastName":"Attaquante","role":"admin","id":1}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/users/206
+<<< {"id":206,"firstName":"Eve","lastName":"Attaquante","email":"eve@mail.test","phone":"","address":"","role":"client","memberSince":"2026-12-13T16:41:12.037Z"}
+
+=== La ligne créée en base : rôle client, mot de passe haché ===
+{
+  "id": 206,
+  "email": "eve@mail.test",
+  "role": "client",
+  "password_hash": "$2b$12$tilb/BDA9Svt8QP95kqGbu8FTER/114Re6paKvgGfX88/AtbEQFsm"
+}
+
+Le mot de passe en clair est-il quelque part dans la table users ? non
+La réponse contient-elle un mot de passe ou un hash ? non
+
+=== Le même e-mail une deuxième fois ===
+
+>>> POST /v1/auth/register
+>>> Content-Type: application/json
+>>> {"email":"eve@mail.test","password":"un-autre-mot-de-passe","firstName":"Eve","lastName":"Bis"}
+<<< HTTP 409 Conflict
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/409","title":"Conflit","status":409,"detail":"Un compte existe déjà avec cet e-mail. Connectez-vous."}
+
+=== Un mot de passe trop court et un e-mail invalide ===
+
+>>> POST /v1/auth/register
+>>> Content-Type: application/json
+>>> {"email":"pas-un-email","password":"1234","firstName":"X","lastName":"Y"}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"Le compte contient des erreurs, corrigez les champs listés dans errors.","errors":[{"field":"email","message":"email doit être une adresse e-mail valide."},{"field":"password","message":"password doit faire entre 10 caractères et 72 octets."}]}
+
