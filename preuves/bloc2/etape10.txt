@@ -1,0 +1,105 @@
+=== L'admin crée le partenaire « StatResto », limité au restaurant 4 ===
+
+>>> POST /v1/admin/partners
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODA5NjAsImV4cCI6MTc5NzE4MTg2MCwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDUifQ.fBueinXSmq-nrvabpP-WwLvjybRiQ0AJDRHovYVjOaE
+>>> Content-Type: application/json
+>>> {"name":"StatResto","restaurantId":4,"scope":"orders:write"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/admin/partners/1
+<<< {"partner":{"id":1,"name":"StatResto","restaurantId":4,"scope":"orders:read","createdAt":"2026-12-13T16:56:00.874Z","revokedAt":null},"accessToken":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI","tokenType":"Bearer","expiresIn":2592000}
+
+Contenu du jeton partenaire, décodé : ce qu'il autorise est écrit dedans (scope, restaurant_id).
+{
+  "typ": "partner",
+  "scope": "orders:read",
+  "restaurant_id": 4,
+  "iat": 1797180960,
+  "exp": 1799772960,
+  "aud": "miamzy-app",
+  "iss": "miamzy-api",
+  "sub": "partner:1"
+}
+(Le "scope": "orders:write" envoyé par l'admin a été ignoré : le seul droit possible est orders:read.)
+
+=== Avec ce jeton : lire les commandes du restaurant 4 ===
+
+>>> GET /v1/restaurants/4/orders?limit=3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":4994,"restaurantId":4,"status":"pending","totalCents":5000,"createdAt":"2026-04-15T00:30:00.000Z"},{"id":4954,"restaurantId":4,"status":"paid","totalCents":7600,"createdAt":"2026-04-14T04:30:00.000Z"},{"id":4950,"restaurantId":4,"status":"pending","totalCents":12150,"createdAt":"2026-04-14T02:30:00.000Z"}],"nextCursor":"4950"}
+
+=== Avec ce jeton : créer une commande ===
+
+>>> POST /v1/restaurants/4/orders
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI
+>>> Content-Type: application/json
+>>> {"items":[{"dishId":16,"quantity":1}]}
+<<< HTTP 403 Forbidden
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/403","title":"Accès refusé","status":403,"detail":"Votre rôle ne permet pas cette action."}
+
+=== Avec ce jeton : payer la commande 1 du restaurant 4 ===
+
+>>> POST /v1/orders/1/payments
+>>> Idempotency-Key: cle-partenaire-0001
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 403 Forbidden
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/403","title":"Accès refusé","status":403,"detail":"Votre rôle ne permet pas cette action."}
+
+=== Avec ce jeton : lire les commandes d'un autre restaurant (1) ===
+
+>>> GET /v1/restaurants/1/orders?limit=3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI
+<<< HTTP 403 Forbidden
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/403","title":"Accès refusé","status":403,"detail":"Ce jeton ne donne accès qu'aux commandes de son restaurant, en lecture."}
+
+=== Avec ce jeton : les autres routes (liste admin, un profil, une commande) ===
+
+GET /v1/admin/orders : HTTP 403 Votre rôle ne permet pas cette action.
+GET /v1/users/201 : HTTP 403 Votre rôle ne permet pas cette action.
+GET /v1/orders/1 : HTTP 403 Votre rôle ne permet pas cette action.
+
+=== Retirer l'accès à ce partenaire sans toucher aux autres ===
+On crée un deuxième partenaire, « CompteurMidi », pour le restaurant 7, puis on révoque seulement StatResto.
+
+>>> DELETE /v1/admin/partners/1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODA5NjAsImV4cCI6MTc5NzE4MTg2MCwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDUifQ.fBueinXSmq-nrvabpP-WwLvjybRiQ0AJDRHovYVjOaE
+<<< HTTP 204 No Content
+<<< 
+
+--- StatResto, avec son jeton (qui n'a pas encore expiré) ---
+
+>>> GET /v1/restaurants/4/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJwYXJ0bmVyIiwic2NvcGUiOiJvcmRlcnM6cmVhZCIsInJlc3RhdXJhbnRfaWQiOjQsImlhdCI6MTc5NzE4MDk2MCwiZXhwIjoxNzk5NzcyOTYwLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6InBhcnRuZXI6MSJ9.ydNjao0BC8X-RPFNiA1ASZIbk6dQ_v2vgFuGZt-jFUI
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton invalide ou révoqué."}
+
+--- CompteurMidi, lui, continue de fonctionner ---
+
+GET /v1/restaurants/7/orders?limit=1 : HTTP 200, 1 commande reçue
+
+=== La table partners ===
+[
+  {
+    "id": 1,
+    "name": "StatResto",
+    "restaurant_id": 4,
+    "scope": "orders:read",
+    "revoked_at": "2026-12-13T16:56:00.881Z"
+  },
+  {
+    "id": 2,
+    "name": "CompteurMidi",
+    "restaurant_id": 7,
+    "scope": "orders:read",
+    "revoked_at": null
+  }
+]

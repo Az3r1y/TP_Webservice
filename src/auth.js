@@ -32,6 +32,15 @@ export function issueUserToken(user, { jwtSecret, tokenTtlSeconds }) {
   });
 }
 
+// Bloc 2, étape 10 : jeton partenaire. Il dit lui-même ce qu'il autorise : « scope » (orders:read) et le restaurant.
+// Il n'a pas de rôle d'utilisateur. Il vit 30 jours, mais on vérifie à chaque requête qu'il n'est pas révoqué.
+export const PARTNER_TOKEN_TTL_SECONDS = 30 * 24 * 3600;
+export function issuePartnerToken(partner, { jwtSecret, ttlSeconds = PARTNER_TOKEN_TTL_SECONDS }) {
+  return jwt.sign({ typ: 'partner', scope: partner.scope, restaurant_id: partner.restaurant_id }, jwtSecret, {
+    algorithm: ALGORITHM, subject: `partner:${partner.id}`, expiresIn: ttlSeconds, issuer: ISSUER, audience: AUDIENCE,
+  });
+}
+
 const unauthorized = (detail, error = 'invalid_token') => new ApiError(401, detail, {
   headers: { 'WWW-Authenticate': `Bearer error="${error}"` },
 });
@@ -40,6 +49,7 @@ const unauthorized = (detail, error = 'invalid_token') => new ApiError(401, deta
 // Le rôle utilisé ensuite vient de la base, pas du jeton : un compte supprimé ou rétrogradé perd ses droits tout de suite.
 export function makeAuthenticator({ db, jwtSecret }) {
   const findUser = db.prepare('SELECT id, role FROM users WHERE id = ?');
+  const findPartner = db.prepare('SELECT id, restaurant_id, scope, revoked_at FROM partners WHERE id = ?');
   return function authenticate(req) {
     const [scheme, token, extra] = (req.get('Authorization') ?? '').split(' ');
     if (scheme !== 'Bearer' || !token || extra !== undefined) {
@@ -53,6 +63,13 @@ export function makeAuthenticator({ db, jwtSecret }) {
     } catch (err) {
       if (err.name === 'TokenExpiredError') throw unauthorized('Jeton expiré : reconnectez-vous avec POST /v1/auth/login.');
       throw unauthorized('Jeton invalide.');
+    }
+    if (claims.typ === 'partner') {
+      // Le partenaire doit exister et ne pas être révoqué : révoquer un partenaire coupe son jeton tout de suite.
+      // Le périmètre (scope, restaurant) vient de la base, pas du jeton, comme le rôle d'un utilisateur.
+      const partner = findPartner.get(Number(String(claims.sub).replace(/^partner:/, '')));
+      if (!partner || partner.revoked_at) throw unauthorized('Jeton invalide ou révoqué.');
+      return { role: 'partner', partnerId: partner.id, restaurantId: partner.restaurant_id, scopes: partner.scope.split(' ') };
     }
     const user = findUser.get(Number(claims.sub));
     if (!user) throw unauthorized('Jeton invalide.');

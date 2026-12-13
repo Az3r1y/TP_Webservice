@@ -223,3 +223,23 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - La bibliothèque `dotenv` : Node 24 lit `.env` tout seul avec `--env-file`.
   - Commiter un `.env` « de développement » avec de fausses valeurs : on finit toujours par y mettre une vraie valeur. Seul l'exemple sans valeurs est commité.
   - Ignorer les alertes de gitleaks sans rien dire : chaque exception est écrite dans `.gitleaks.toml` avec sa raison.
+
+## Étape 10 — Un jeton partenaire en lecture seule
+- **Ce qu'on a décidé :**
+  - **Le jeton dit ce qu'il autorise :** `"typ": "partner"`, `"scope": "orders:read"`, `"restaurant_id": 4` et `"sub": "partner:1"`, signé avec la même clé et le même algorithme que les jetons utilisateurs. Un jeton partenaire n'a pas de rôle d'utilisateur. La garde lui donne le rôle `partner`, qu'aucune route n'accepte sauf une.
+  - **Où on vérifie ce droit :**
+    - La garde de chaque route d'abord. Seule `GET /v1/restaurants/{id}/orders` accepte `partner` (`allow('admin', 'partner')`). Toutes les autres répondent 403 à un partenaire : créer ou payer une commande, la liste admin, les profils, une commande seule.
+    - Puis, dans cette route, on vérifie que le scope contient `orders:read` et que le restaurant demandé est celui du jeton. Un autre restaurant donne 403.
+    - Le partenaire reçoit les commandes **sans `userId`** : une appli de statistiques n'a pas besoin de savoir quel client a commandé.
+  - **Émettre :** `POST /v1/admin/partners` avec `{ "name", "restaurantId" }`, réservé à l'admin. La réponse contient le partenaire et son jeton. Le scope est écrit en dur dans la requête SQL : même l'admin ne peut pas demander `orders:write` (la preuve l'envoie, et c'est ignoré). La base n'accepte que `orders:read` (`CHECK`).
+  - **Retirer l'accès :** `DELETE /v1/admin/partners/{id}` remplit `revoked_at`. Comme pour les utilisateurs, la garde relit le partenaire en base à chaque requête. Un partenaire révoqué reçoit 401 tout de suite, même si son jeton n'a pas expiré. Les autres partenaires ne sont pas touchés, car chacun a sa propre ligne et son propre jeton.
+  - Un jeton partenaire vit **30 jours** : c'est un serveur qui appelle, pas un humain qui peut se reconnecter. C'est la révocation en base qui permet de couper l'accès avant ces 30 jours.
+- **Pourquoi :**
+  - C'est le cas 4 du bloc 2 (NutriApp). Une clé globale donnait accès à tout, et la révoquer coupait tout le monde. Ici, chaque partenaire a un jeton limité à un droit et à un restaurant, révocable seul.
+  - Le restaurant et le scope sont relus en base : si on réduit les droits d'un partenaire, son jeton actuel est concerné tout de suite.
+  - 403 pour un autre restaurant : le partenaire sait déjà que les restaurants existent (ils sont publics avec la recherche). 403 dit clairement « pas avec ce jeton », 404 n'apporterait rien.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Une clé d'API fixe par partenaire, stockée en clair : si la base fuit, toutes les clés fuient avec. Le jeton signé ne se stocke pas, seule sa ligne de droits est en base.
+  - Faire passer le partenaire pour un utilisateur avec un rôle « partner » dans la table `users` : il aurait un mot de passe, un profil, et passerait par les routes des utilisateurs. C'est un autre type d'accès, on l'a séparé.
+  - Une liste noire de jetons (par `jti`) : on révoque le partenaire entier, ce qui suffit ici et ne demande qu'une colonne. Une liste par jeton servirait si un même partenaire avait plusieurs jetons à couper séparément.
+  - Tout OAuth 2 (écran d'autorisation, codes, refresh tokens) : c'est le bonus de l'étape 12.

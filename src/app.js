@@ -3,11 +3,13 @@ import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
 import {
-  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS, publicRoute, toAccount,
+  assertEveryRouteGuarded, authRoutes, checkTokenConfig, issuePartnerToken, makeAllow, makeAuthenticator,
+  MAX_TOKEN_TTL_SECONDS, PARTNER_TOKEN_TTL_SECONDS, publicRoute, toAccount,
 } from './auth.js';
 
 export function createApp({
   db, limits = {}, bcryptCost = 12, jwtSecret, tokenTtlSeconds = MAX_TOKEN_TTL_SECONDS, log = console.warn,
+  partnerTokenTtlSeconds = PARTNER_TOKEN_TTL_SECONDS,
 }) {
   // Sans clé de signature correcte, l'API refuse de démarrer plutôt que de tourner sans protection.
   checkTokenConfig({ jwtSecret, tokenTtlSeconds });
@@ -241,6 +243,57 @@ export function createApp({
       return JSON.stringify(payment);
     });
     res.status(201).type('application/json').send(body);
+  });
+
+  // Bloc 2, étape 10 : les commandes d'un restaurant, pour l'admin et pour un partenaire limité à CE restaurant.
+  // Le partenaire ne voit pas qui a commandé : une appli de statistiques n'a pas besoin de savoir quel client a commandé.
+  const listOrdersOfRestaurant = db.prepare(`${SUMMARY} WHERE restaurant_id = ? AND id < ? ORDER BY id DESC LIMIT ?`);
+  v1.get('/restaurants/:restaurantId/orders', allow('admin', 'partner'), (req, res) => {
+    const restaurantId = parseId(req.params.restaurantId, 'restaurantId');
+    const isPartner = req.auth.role === 'partner';
+    if (isPartner && (!req.auth.scopes.includes('orders:read') || req.auth.restaurantId !== restaurantId)) {
+      throw new ApiError(403, 'Ce jeton ne donne accès qu\'aux commandes de son restaurant, en lecture.');
+    }
+    const { page, nextCursor } = paginate(req, (cursor, n) => listOrdersOfRestaurant.all(restaurantId, cursor, n));
+    res.json({
+      data: page.map((o) => {
+        const summary = toOrderSummary(o);
+        if (isPartner) delete summary.userId;
+        return summary;
+      }),
+      nextCursor,
+    });
+  });
+
+  // Bloc 2, étape 10 : l'admin crée un partenaire et reçoit son jeton, ou le révoque.
+  const toPartner = (p) => ({
+    id: p.id, name: p.name, restaurantId: p.restaurant_id, scope: p.scope, createdAt: p.created_at, revokedAt: p.revoked_at,
+  });
+  v1.post('/admin/partners', allow('admin'), (req, res) => {
+    const { name, restaurantId } = req.body ?? {};
+    const errors = [];
+    if (typeof name !== 'string' || name.trim() === '' || name.length > 100) errors.push({ field: 'name', message: 'name est obligatoire (100 caractères au plus).' });
+    if (!Number.isInteger(restaurantId) || !db.prepare('SELECT 1 FROM restaurants WHERE id = ?').get(restaurantId)) {
+      errors.push({ field: 'restaurantId', message: 'restaurantId doit être l\'id d\'un restaurant existant.' });
+    }
+    if (errors.length) throw new ApiError(422, 'Le partenaire contient des erreurs, corrigez les champs listés dans errors.', { errors });
+    // Le seul droit possible est la lecture des commandes : rien dans la requête ne permet d'en demander plus.
+    const id = Number(db.prepare("INSERT INTO partners (name, restaurant_id, scope, created_at) VALUES (?, ?, 'orders:read', ?)")
+      .run(name.trim(), restaurantId, new Date().toISOString()).lastInsertRowid);
+    const partner = db.prepare('SELECT * FROM partners WHERE id = ?').get(id);
+    res.status(201).location(`/v1/admin/partners/${id}`).json({
+      partner: toPartner(partner),
+      accessToken: issuePartnerToken(partner, { jwtSecret, ttlSeconds: partnerTokenTtlSeconds }),
+      tokenType: 'Bearer',
+      expiresIn: partnerTokenTtlSeconds,
+    });
+  });
+
+  v1.delete('/admin/partners/:partnerId', allow('admin'), (req, res) => {
+    const partnerId = parseId(req.params.partnerId, 'partnerId');
+    const found = db.prepare('UPDATE partners SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?').run(new Date().toISOString(), partnerId);
+    if (found.changes === 0) throw new ApiError(404, `Le partenaire ${partnerId} n'existe pas.`);
+    res.status(204).end();
   });
 
   // Bloc 2, étape 5 : un livreur passe une commande qu'il livre à « delivered ». Un client ne peut pas (403).

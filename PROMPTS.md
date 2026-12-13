@@ -205,3 +205,13 @@ Depuis l'étape 1, les secrets étaient dans `.env` et `.env` était dans le `.g
 Dans la première capture, deux sections étaient vides. Le fichier `.env.example` n'était pas encore commité, et gitleaks écrit son résultat sur la sortie d'erreur, que le script ne lisait pas. On a corrigé le script et refait la capture après le commit.
 
 On a aussi ajouté un contrôle qu'on n'avait pas : une clé de 32 caractères tous identiques passait le test de longueur. Elle est maintenant refusée.
+
+## Étape 10
+**Ce qu'on a demandé à l'IA :**
+> L'étape 10 du sujet : un jeton partenaire limité à la lecture des commandes d'un restaurant.
+
+**Ce qu'elle a bien fait :**
+Elle a mis le scope et le restaurant dans le jeton, mais la garde les relit en base, ce qui rend la révocation immédiate. Elle a aussi retiré `userId` des commandes vues par le partenaire. Dans la preuve, l'admin essaie de créer un partenaire `orders:write` (c'est ignoré), et on montre qu'un deuxième partenaire continue de marcher quand on révoque le premier.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Rien dans le code. On a vérifié une chose en plus : le jeton partenaire a `sub: "partner:1"`. Si la vérification du `typ` manquait, `Number("partner:1")` donnerait `NaN`, aucun utilisateur ne serait trouvé, et la garde répondrait 401. Le partenaire ne peut donc pas être pris pour l'utilisateur 1.

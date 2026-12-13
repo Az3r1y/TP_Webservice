@@ -411,5 +411,57 @@ export const steps = {
       log(`clé de .env (${real.length} caractères, ${new Set(real).size} caractères différents) : acceptée`);
     },
   },
+
+  10: {
+    async run({ call, log, login, db }) {
+      const admin = await login('admin@miamzy.test');
+      log('=== L\'admin crée le partenaire « StatResto », limité au restaurant 4 ===');
+      log();
+      const created = await call('POST', '/v1/admin/partners', { token: admin, body: { name: 'StatResto', restaurantId: 4, scope: 'orders:write' } });
+      const partner = created.json.accessToken;
+      log('Contenu du jeton partenaire, décodé : ce qu\'il autorise est écrit dedans (scope, restaurant_id).');
+      log(JSON.stringify(decode(partner), null, 2));
+      log('(Le "scope": "orders:write" envoyé par l\'admin a été ignoré : le seul droit possible est orders:read.)');
+      log();
+      const otherResto = db.prepare('SELECT id FROM restaurants WHERE id <> 4 LIMIT 1').get().id;
+      const dish = db.prepare('SELECT id FROM dishes WHERE restaurant_id = 4 LIMIT 1').get().id;
+      const order = db.prepare("SELECT id FROM orders WHERE restaurant_id = 4 AND status = 'pending' LIMIT 1").get().id;
+
+      log('=== Avec ce jeton : lire les commandes du restaurant 4 ===');
+      log();
+      await call('GET', '/v1/restaurants/4/orders?limit=3', { token: partner });
+      log('=== Avec ce jeton : créer une commande ===');
+      log();
+      await call('POST', '/v1/restaurants/4/orders', { token: partner, body: { items: [{ dishId: dish, quantity: 1 }] } });
+      log(`=== Avec ce jeton : payer la commande ${order} du restaurant 4 ===`);
+      log();
+      await call('POST', `/v1/orders/${order}/payments`, { token: partner, body: { method: 'card' }, headers: { 'Idempotency-Key': 'cle-partenaire-0001' } });
+      log(`=== Avec ce jeton : lire les commandes d'un autre restaurant (${otherResto}) ===`);
+      log();
+      await call('GET', `/v1/restaurants/${otherResto}/orders?limit=3`, { token: partner });
+      log('=== Avec ce jeton : les autres routes (liste admin, un profil, une commande) ===');
+      log();
+      for (const path of ['/v1/admin/orders', '/v1/users/201', `/v1/orders/${order}`]) {
+        const r = await call('GET', path, { token: partner, quiet: true });
+        log(`GET ${path} : HTTP ${r.status} ${r.json?.detail ?? ''}`);
+      }
+      log();
+      log('=== Retirer l\'accès à ce partenaire sans toucher aux autres ===');
+      log('On crée un deuxième partenaire, « CompteurMidi », pour le restaurant 7, puis on révoque seulement StatResto.');
+      log();
+      const second = (await call('POST', '/v1/admin/partners', { token: admin, body: { name: 'CompteurMidi', restaurantId: 7 }, quiet: true })).json;
+      await call('DELETE', `/v1/admin/partners/${created.json.partner.id}`, { token: admin });
+      log('--- StatResto, avec son jeton (qui n\'a pas encore expiré) ---');
+      log();
+      await call('GET', '/v1/restaurants/4/orders?limit=1', { token: partner });
+      log('--- CompteurMidi, lui, continue de fonctionner ---');
+      log();
+      const r = await call('GET', '/v1/restaurants/7/orders?limit=1', { token: second.accessToken, quiet: true });
+      log(`GET /v1/restaurants/7/orders?limit=1 : HTTP ${r.status}, ${r.json.data.length} commande reçue`);
+      log();
+      log('=== La table partners ===');
+      log(JSON.stringify(db.prepare('SELECT id, name, restaurant_id, scope, revoked_at FROM partners').all(), null, 2));
+    },
+  },
 };
 const serverLogs = [];
