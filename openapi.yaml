@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: API Miamzy
-  version: 1.2.0
+  version: 2.0.0
   description: |
     API de livraison de repas.
 
@@ -10,19 +10,30 @@ info:
     - Toutes les dates sont des chaînes **ISO 8601 en UTC** (ex. `2026-12-10T14:30:00.000Z`).
     - Toutes les erreurs ont la même forme (`Problem`, RFC 9457), avec `Content-Type: application/problem+json`.
     - La version est dans le chemin : `/v1/...`.
+    - (2.0.0) Toutes les routes demandent un jeton (`Authorization: Bearer <jeton>`), sauf l'inscription, la connexion
+      et la recherche de restaurants. Sans jeton ou avec un jeton invalide : 401. Avec un jeton dont le rôle
+      ne suffit pas : 403. La ressource d'un autre client : 404, comme si elle n'existait pas.
+    - Rôles : `client`, `courier` (livreur), `admin`, et `partner` (jeton partenaire, lecture seule d'un restaurant).
 
     Historique :
     - 1.1.0 : codes promo. Ajout du champ optionnel `promoCode` à la création de commande, et des champs
       `subtotalCents`, `discountCents`, `promoCode` dans la commande. Aucun champ renommé ni supprimé :
       changement non cassant, reste en v1.
     - 1.2.0 : position des livreurs (`/couriers/{courierId}/location`). Nouvelles routes : non cassant.
+    - 2.0.0 (bloc 2) : comptes, connexion et rôles. **Cassant** : un jeton est obligatoire, `userId` n'est plus
+      lu à la création de commande (c'est le compte connecté qui commande), les listes ne montrent que ce qui
+      appartient au compte. On garde pourtant le chemin `/v1` : l'API n'avait encore aucun client extérieur,
+      il n'y a donc personne à faire migrer. Avec des clients en production, ce serait `/v2` à côté de `/v1`.
 servers:
   - url: http://localhost:3000/v1
+security:
+  - bearerAuth: []
 
 paths:
   /orders:
     get:
-      summary: Lister les commandes (les plus récentes d'abord)
+      summary: Lister MES commandes (les plus récentes d'abord)
+      description: Un client reçoit ses commandes, un livreur celles qu'il livre. Rôles `client`, `courier`.
       parameters:
         - name: limit
           in: query
@@ -47,11 +58,30 @@ paths:
                   - { id: 5000, restaurantId: 3, userId: 42, status: paid, totalCents: 3450, createdAt: '2026-12-10T12:00:00.000Z' }
                 nextCursor: '4981'
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /admin/orders:
+    get:
+      summary: Lister toutes les commandes (admin)
+      description: Rôle `admin` seulement. Mêmes paramètres et même réponse que `GET /orders`.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Une page de commandes
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrderPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /orders/{orderId}:
     get:
       summary: Consulter une commande
+      description: Le client qui l'a passée, le livreur qui la livre, ou un admin. Pour les autres : 404.
       parameters:
         - $ref: '#/components/parameters/OrderId'
       responses:
@@ -61,12 +91,91 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Order' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    patch:
+      summary: Marquer une commande livrée (livreur)
+      description: |
+        Rôle `courier` seulement, et seulement pour une commande payée qu'il livre (sinon 404).
+        Seul `delivered` est accepté. Statut inconnu ou autre : 422. Commande pas encore payée ou déjà livrée : 409.
+      parameters:
+        - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [delivered] }
+      responses:
+        '200':
+          description: La commande, livrée
+          content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /restaurants:
+    get:
+      summary: Chercher un restaurant par son nom
+      description: Ouvert sans jeton. `q` est cherché dans le nom (ni `%` ni `_` ne sont des jokers). 20 résultats au plus.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 50 }
+          example: piz
+      responses:
+        '200':
+          description: Les restaurants trouvés (liste vide si aucun)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        city: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /restaurants/{restaurantId}/orders:
+    get:
+      summary: Lister les commandes d'un restaurant (admin ou partenaire)
+      description: |
+        Rôle `admin`, ou jeton partenaire de scope `orders:read` émis pour CE restaurant (autre restaurant : 403).
+        Le partenaire reçoit les commandes sans `userId`.
+      parameters:
+        - name: restaurantId
+          in: path
+          required: true
+          schema: { type: integer }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Une page de commandes du restaurant
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrderPage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       summary: Créer une commande dans un restaurant
+      description: Rôle `client`. La commande est au nom du compte connecté ; `userId`, un prix ou un statut envoyés sont ignorés.
       parameters:
         - name: restaurantId
           in: path
@@ -78,9 +187,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [userId, items]
+              required: [items]
               properties:
-                userId: { type: integer }
                 items:
                   type: array
                   minItems: 1
@@ -95,7 +203,6 @@ paths:
                   nullable: true
                   description: (1.1.0) Optionnel. Code promo, insensible à la casse. Inconnu ou expiré → 422.
             example:
-              userId: 42
               items: [{ dishId: 11, quantity: 2 }]
               promoCode: BIENVENUE10
       responses:
@@ -107,6 +214,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Order' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
@@ -119,6 +228,7 @@ paths:
         Renvoyer la même demande avec la même clé renvoie exactement la même réponse, sans nouveau débit.
         La clé est gardée 24 h. Sans clé : 400. Clé déjà utilisée pour une autre commande : 422.
         Nouvelle clé sur une commande déjà payée : 409.
+        (2.0.0) Rôle `client`, et seulement pour ses propres commandes (sinon 404).
       parameters:
         - $ref: '#/components/parameters/OrderId'
         - name: Idempotency-Key
@@ -141,14 +251,49 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Payment' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /users/me:
+    get:
+      summary: Mon compte
+      responses:
+        '200':
+          description: Le compte connecté (jamais le mot de passe ni son hash)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      summary: Modifier mon compte
+      description: Seuls `firstName`, `lastName`, `phone` et `address` sont modifiables. Tout autre champ (`role`, `email`, `id`…) est ignoré.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                firstName: { type: string, maxLength: 50 }
+                lastName: { type: string, maxLength: 50 }
+                phone: { type: string, maxLength: 20 }
+                address: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Le compte modifié
+          content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
   /users/{userId}:
     get:
       summary: Consulter le profil public d'un utilisateur
+      description: (2.0.0) Son propre profil, ou n'importe lequel pour un admin. Celui d'un autre : 404.
       parameters:
         - name: userId
           in: path
@@ -161,6 +306,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PublicUser' }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
@@ -168,6 +315,7 @@ paths:
     put:
       summary: Le livreur envoie sa position (remplace la précédente)
       description: |
+        (2.0.0) Rôle `courier`, et seulement sa propre position (sinon 403).
         Une seule position gardée par livreur. Limite : 3 envois par fenêtre de 5 s et par livreur
         (un téléphone normal envoie toutes les 5 s). Au-delà : 429 + Retry-After, sans gêner les autres livreurs.
       parameters:
@@ -188,22 +336,144 @@ paths:
           description: Position enregistrée
           content: { application/json: { schema: { $ref: '#/components/schemas/CourierLocation' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Unprocessable' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
     get:
       summary: Lire la dernière position d'un livreur
+      description: (2.0.0) Le livreur lui-même, un admin, ou un client dont une commande payée est livrée par ce livreur. Sinon 404.
       parameters:
         - $ref: '#/components/parameters/CourierId'
       responses:
         '200':
           description: Dernière position connue
           content: { application/json: { schema: { $ref: '#/components/schemas/CourierLocation' } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
+  /auth/register:
+    post:
+      summary: Créer un compte client
+      description: Crée toujours un `client` (un `role` envoyé est ignoré). 10 inscriptions par heure et par adresse IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, firstName, lastName]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 10, description: 72 octets au plus }
+                firstName: { type: string }
+                lastName: { type: string }
+      responses:
+        '201':
+          description: Compte créé. `Location` donne son adresse.
+          headers:
+            Location: { schema: { type: string }, example: /v1/users/251 }
+          content: { application/json: { schema: { $ref: '#/components/schemas/Account' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/login:
+    post:
+      summary: Se connecter et recevoir un jeton (15 minutes)
+      description: |
+        Mauvais e-mail ou mauvais mot de passe : 401 avec le même message.
+        Après 5 échecs sur un même compte (ou 20 depuis une même IP) : 429 + `Retry-After` pendant 15 minutes,
+        même avec le bon mot de passe.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: Connecté
+          content: { application/json: { schema: { $ref: '#/components/schemas/Token' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /admin/partners:
+    post:
+      summary: Créer un partenaire et son jeton (admin)
+      description: |
+        Le jeton ne permet que de lire les commandes du restaurant donné (scope `orders:read`, valable 30 jours).
+        Aucun autre scope ne peut être demandé.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, restaurantId]
+              properties:
+                name: { type: string, maxLength: 100 }
+                restaurantId: { type: integer }
+      responses:
+        '201':
+          description: Partenaire créé, avec son jeton (montré une seule fois)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Token'
+                  - type: object
+                    properties:
+                      partner: { $ref: '#/components/schemas/Partner' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /admin/partners/{partnerId}:
+    delete:
+      summary: Révoquer un partenaire (admin)
+      description: Son jeton est refusé (401) dès la requête suivante. Les autres partenaires ne sont pas touchés.
+      parameters:
+        - name: partnerId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Partenaire révoqué }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton reçu de `POST /auth/login` (ou de `POST /admin/partners` pour un partenaire). HS256.
+
   parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Nombre de commandes par page. Défaut 20, maximum 100.
+      schema: { type: integer, minimum: 1, default: 20 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Valeur `nextCursor` de la page précédente.
+      schema: { type: string }
     CourierId:
       name: courierId
       in: path
@@ -216,6 +486,42 @@ components:
       schema: { type: integer }
 
   schemas:
+    OrderPage:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/OrderSummary' } }
+        nextCursor: { type: string, nullable: true }
+
+    Account:
+      type: object
+      description: (2.0.0) Le compte de la personne connectée.
+      properties:
+        id: { type: integer }
+        firstName: { type: string }
+        lastName: { type: string }
+        email: { type: string }
+        phone: { type: string, nullable: true }
+        address: { type: string, nullable: true }
+        role: { type: string, enum: [client, courier, admin] }
+        memberSince: { type: string, format: date-time }
+
+    Token:
+      type: object
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, enum: [Bearer] }
+        expiresIn: { type: integer, description: Durée de vie en secondes, example: 900 }
+
+    Partner:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        restaurantId: { type: integer }
+        scope: { type: string, enum: ['orders:read'] }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time, nullable: true }
+
     PublicUser:
       type: object
       properties:
@@ -229,8 +535,8 @@ components:
       properties:
         id: { type: integer }
         restaurantId: { type: integer }
-        userId: { type: integer }
-        status: { type: string, enum: [pending, paid] }
+        userId: { type: integer, description: Absent pour un jeton partenaire }
+        status: { type: string, enum: [pending, paid, delivered] }
         totalCents: { type: integer }
         createdAt: { type: string, format: date-time }
 
@@ -238,7 +544,7 @@ components:
       type: object
       properties:
         id: { type: integer }
-        status: { type: string, enum: [pending, paid] }
+        status: { type: string, enum: [pending, paid, delivered] }
         restaurant:
           type: object
           properties:
@@ -297,6 +603,14 @@ components:
               message: { type: string, example: Le panier doit contenir au moins un plat. }
 
   responses:
+    Unauthorized:
+      description: Jeton absent, invalide, falsifié, expiré ou révoqué
+      headers:
+        WWW-Authenticate: { schema: { type: string }, example: Bearer }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Forbidden:
+      description: Connecté, mais le rôle (ou le scope du jeton partenaire) ne permet pas cette action
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
     BadRequest:
       description: Requête mal formée (JSON illisible, paramètre invalide, clé d'idempotence absente)
       content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }

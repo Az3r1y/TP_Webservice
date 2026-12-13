@@ -270,3 +270,8 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Passer par la vraie connexion dans chaque test : avec bcrypt et la limite de 5 échecs, les tests seraient lents et se gêneraient entre eux. Un seul test le fait.
   - Un outil de scan automatique (OWASP ZAP) : il trouve des failles génériques, mais il ne sait pas qu'Alice ne doit pas voir la commande de Bob. Ces règles sont propres à notre API, et c'est à nous de les tester.
   - Supertest : `fetch` est inclus dans Node et suffit pour appeler une API qui tourne sur un port au hasard.
+
+## Le contrat OpenAPI du bloc 2
+- **Ce qu'on a décidé :** `openapi.yaml` passe en **2.0.0**. Il décrit maintenant le schéma `bearerAuth` (JWT), qui s'applique à toutes les routes par défaut. Seules l'inscription, la connexion et la recherche ont `security: []`. Il ajoute les réponses 401 et 403 et les 7 nouvelles routes (connexion, inscription, mon compte, recherche, livraison, liste admin, commandes d'un restaurant, partenaires). Il retire `userId` de la création de commande.
+- **Pourquoi :** le bloc 2 casse le contrat : le jeton devient obligatoire, et `userId` n'est plus lu à la création de commande. D'où la version majeure. On garde pourtant le chemin `/v1` : aucune appli extérieure n'utilisait encore l'API, donc personne n'est à faire migrer. Avec des clients en production, on aurait ouvert `/v2` à côté de `/v1`, comme au TP 1.
+- **Ce qu'on a écarté, et pourquoi :** ouvrir `/v2` et garder un `/v1` sans jeton. Ce serait garder exactement les failles que le bloc 2 corrige.
