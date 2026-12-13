@@ -96,14 +96,14 @@ test('liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante
   const { api, close } = await startApi();
   t.after(close);
 
-  const first = await (await api('/v1/orders', { as: 'admin' })).json();
+  const first = await (await api('/v1/admin/orders', { as: 'admin' })).json();
   assert.equal(first.data.length, 20);
   assert.ok(first.nextCursor);
 
-  const second = await (await api(`/v1/orders?cursor=${first.nextCursor}`, { as: 'admin' })).json();
+  const second = await (await api(`/v1/admin/orders?cursor=${first.nextCursor}`, { as: 'admin' })).json();
   assert.equal(second.data[0].id, first.data[19].id - 1, 'la page 2 commence juste après la page 1');
 
-  const huge = await (await api('/v1/orders?limit=100000', { as: 'admin' })).json();
+  const huge = await (await api('/v1/admin/orders?limit=100000', { as: 'admin' })).json();
   assert.equal(huge.data.length, 100);
 });
 
@@ -143,7 +143,7 @@ test('limite de débit : 429 + Retry-After au-delà de la limite, un autre clien
   for (let i = 0; i < 3; i++) assert.equal((await api('/v1/users/1', { as: 'admin' })).status, 200);
 
   const before = sql.calls;
-  const blocked = await api('/v1/orders?limit=5', { as: 'admin' });
+  const blocked = await api('/v1/orders?limit=5', { as: 'alice' });
   await assertProblem(blocked, 429);
   assert.ok(Number(blocked.headers.get('retry-after')) > 0);
   assert.equal(sql.calls, before, 'une requête refusée ne doit pas toucher la base');

@@ -57,12 +57,35 @@ export function makeAuthenticator({ db, jwtSecret }) {
 // Garde à placer en tête de chaque route : authentifie, puis vérifie le rôle.
 export function makeAllow(authenticate) {
   return function allow(...roles) {
-    return function guard(req, res, next) {
+    if (roles.length === 0) throw new Error('allow() sans rôle : précisez qui a le droit, ou utilisez publicRoute.');
+    const guard = (req, res, next) => {
       req.auth = authenticate(req);
       if (!roles.includes(req.auth.role)) throw new ApiError(403, 'Votre rôle ne permet pas cette action.');
       next();
     };
+    guard.isGuard = true;
+    return guard;
   };
+}
+
+// Une route ouverte sans jeton doit le dire explicitement (inscription, connexion, recherche de restaurants).
+export const publicRoute = Object.assign((req, res, next) => next(), { isGuard: true });
+
+// Bloc 2, étape 5 : refus par défaut. Au démarrage, on parcourt toutes les routes de l'API.
+// Si une route ne commence pas par une garde (allow(...) ou publicRoute), l'API refuse de démarrer :
+// une route oubliée ne peut pas se retrouver ouverte en production.
+export function assertEveryRouteGuarded(router, prefix = '') {
+  for (const layer of router.stack) {
+    if (layer.route) {
+      const first = layer.route.stack[0]?.handle;
+      if (!first?.isGuard) {
+        const methods = Object.keys(layer.route.methods).join(',').toUpperCase();
+        throw new Error(`Route sans règle d'accès : ${methods} ${prefix}${layer.route.path}. Ajoutez allow(...) ou publicRoute en premier.`);
+      }
+    } else if (layer.handle?.stack) {
+      assertEveryRouteGuarded(layer.handle, prefix);
+    }
+  }
 }
 
 // Bloc 2, étape 1 : ce qu'un utilisateur voit de son propre compte. Jamais le hash du mot de passe.
@@ -82,7 +105,7 @@ export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds }) 
   const dummyHash = bcrypt.hashSync(randomBytes(32).toString('hex'), bcryptCost);
   const credentialsByEmail = db.prepare('SELECT id, role, password_hash FROM users WHERE email = ?');
 
-  router.post('/auth/login', async (req, res) => {
+  router.post('/auth/login', publicRoute, async (req, res) => {
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string') {
       throw new ApiError(400, 'Envoyez { "email": "...", "password": "..." }.');
@@ -100,7 +123,7 @@ export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds }) 
     INSERT INTO users (first_name, last_name, email, phone, password_hash, address, created_at, role)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'client')`);
 
-  router.post('/auth/register', async (req, res) => {
+  router.post('/auth/register', publicRoute, async (req, res) => {
     const body = req.body ?? {};
     // Liste blanche : seuls ces champs sont lus. "role", "id" ou "createdAt" envoyés par le client sont ignorés.
     const { email, password, firstName, lastName, phone = '', address = '' } = body;

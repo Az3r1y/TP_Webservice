@@ -153,3 +153,13 @@ Le filtre sur le propriétaire est dans le `WHERE` de chaque requête SQL. La pa
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Entre l'étape 2 et l'étape 4, la revue de sécurité automatique a listé quatre routes ouvertes à tous les comptes. C'était prévu pour cette étape. Elle a quand même trouvé un point qu'on n'avait pas prévu : la clé d'idempotence était lue avant de vérifier à qui est la commande. Avec la clé d'Alice, Bob aurait pu relire la réponse de son paiement. Maintenant, on vérifie la commande d'abord, et la clé est liée au client.
+
+## Étape 5
+**Ce qu'on a demandé à l'IA :**
+> L'étape 5 du sujet, avec « une route sans règle doit être fermée, pas ouverte ».
+
+**Ce qu'elle a bien fait :**
+Elle a proposé la vérification au démarrage : l'API parcourt ses propres routes et refuse de démarrer s'il en manque une garde. La preuve contient le sabotage, avec une route `export-clients` ajoutée sans garde et le démarrage refusé.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Le message d'erreur du sabotage ne donne pas le préfixe `/v1` du routeur (Express ne garde pas ce préfixe sur les sous-routeurs). On l'a laissé tel quel : le chemin suffit pour trouver la route.

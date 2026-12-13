@@ -113,3 +113,24 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Lire toutes les commandes puis filtrer en JavaScript : il suffit d'oublier le filtre une fois, et la base ferait tout le travail pour rien.
   - Des id non devinables (UUID) à la place des contrôles : ça rend l'énumération plus difficile, mais une commande dont l'id a fuité (dans un lien partagé, une capture d'écran) serait lisible par tout le monde. Le contrôle de propriété reste indispensable, l'UUID ne serait qu'un complément.
   - 403 pour les commandes des autres : voir plus haut.
+
+## Étape 5 — Des routes réservées
+- **Ce qu'on a décidé :**
+  - Les routes réservées suivent le tableau de l'étape 1 :
+    - `GET /v1/admin/orders` : admin seulement. Toutes les commandes de tous les clients, avec la pagination du TP 1.
+    - `POST /v1/restaurants/{id}/orders` et `POST /v1/orders/{id}/payments` : clients seulement.
+    - `GET /v1/orders` : clients et livreurs (l'admin a sa propre route).
+    - `GET /v1/orders/{id}` : clients, livreurs et admin, avec le contrôle de propriété de l'étape 4.
+    - `PATCH /v1/orders/{id}` avec `{ "status": "delivered" }` : livreurs seulement, et uniquement pour une commande payée qu'ils livrent.
+    - `PUT /v1/couriers/{id}/location` : livreurs seulement.
+  - **Le contrôle est en tête de chaque route** : `v1.get('/admin/orders', allow('admin'), ...)`. La garde `allow(...)` fait l'authentification (401) puis le contrôle du rôle (403). Les routes ouvertes portent `publicRoute`, pour que ce soit écrit noir sur blanc.
+  - **Refus par défaut :** à la fin de `createApp`, `assertEveryRouteGuarded` parcourt toutes les routes enregistrées dans Express. Si l'une d'elles ne commence pas par une garde, l'API **refuse de démarrer** et donne le nom de la route. On l'a vérifié en ajoutant une route sans garde (dans `etape5.txt`). `allow()` sans aucun rôle lève aussi une erreur.
+  - Un client qui appelle une route de livreur ou d'admin reçoit 403. Un livreur qui veut livrer la commande d'un autre livreur reçoit 404 (étape 4). Livrer une commande déjà livrée ou pas encore payée donne 409.
+  - La condition `courier_id = ? AND status = 'paid'` est aussi dans l'`UPDATE`. Si deux requêtes arrivent en même temps, une seule passe.
+- **Pourquoi :**
+  - 401 et 403 ne disent pas la même chose. 401 : « je ne sais pas qui tu es, connecte-toi ». 403 : « je sais qui tu es, et ton rôle n'a pas ce droit ». Pour une route admin, son existence n'est pas un secret (le front la connaît, cas 5 du bloc 2), donc 403 ne révèle rien.
+  - Le contrôle est dans le serveur, sur la route elle-même. Cacher le bouton dans l'appli ne protège rien (cas 5 du bloc 2, le bouton invisible).
+  - Le refus par défaut : le jour où quelqu'un ajoute une route et oublie la garde, il le voit tout de suite au démarrage ou dans les tests, pas en production après une fuite. C'est un oubli qui ne peut pas passer inaperçu.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Un middleware global `v1.use(authenticate)` avec une liste des routes publiques à côté. Il protège tout par défaut, mais la règle de rôle reste séparée de la route, et une route publique oubliée dans la liste casse sans prévenir. Avec la garde sur chaque route, on voit la règle en lisant la route.
+  - Laisser l'admin passer partout (« l'admin a tous les droits »). Notre admin *voit* tout, mais il ne commande pas, ne paie pas et ne livre pas à la place des autres. Chaque droit est donné explicitement.

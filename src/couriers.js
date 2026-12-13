@@ -35,7 +35,7 @@ export function couriersRouters(db, limits, { allow, ANY }) {
   const findLocation = db.prepare('SELECT * FROM courier_locations WHERE courier_id = ?');
   const toLocation = (l) => ({ courierId: l.courier_id, lat: l.lat, lng: l.lng, updatedAt: l.updated_at });
 
-  updates.put('/couriers/:courierId/location', allow(...ANY), ownPositionOnly, perCourier, express.json(), (req, res) => {
+  updates.put('/couriers/:courierId/location', allow('courier'), ownPositionOnly, perCourier, express.json(), (req, res) => {
     const courierId = parseId(req.params.courierId, 'courierId');
     if (!findCourier.get(courierId)) throw new ApiError(404, `Le livreur ${courierId} n'existe pas.`);
     const { lat, lng } = req.body ?? {};

@@ -183,4 +183,61 @@ export const steps = {
       await call('GET', '/v1/users/201', { token: who.Bob });
     },
   },
+
+  5: {
+    async run({ call, log, login }) {
+      const admin = await login('admin@miamzy.test');
+      const alice = await login('alice@miamzy.test');
+      const lina = await login('lina.livreuse@miamzy.test');
+      log('=== La route admin GET /v1/admin/orders, appelée par l\'admin ===');
+      log();
+      await call('GET', '/v1/admin/orders?limit=3', { token: admin });
+      log('=== La même route, appelée par une cliente (Alice) ===');
+      log();
+      await call('GET', '/v1/admin/orders?limit=3', { token: alice });
+      log('=== La même route, sans jeton ===');
+      log();
+      await call('GET', '/v1/admin/orders?limit=3');
+
+      log('=== Lina (livreuse) passe à « delivered » la commande 3, qu\'elle livre ===');
+      log();
+      await call('PATCH', '/v1/orders/3', { token: lina, body: { status: 'delivered' } });
+      log('=== Alice (cliente) essaie de passer sa commande 1 à « delivered » ===');
+      log();
+      await call('PATCH', '/v1/orders/1', { token: alice, body: { status: 'delivered' } });
+      log('=== Lina essaie de livrer la commande 4, qui est attribuée à Malik ===');
+      log();
+      await call('PATCH', '/v1/orders/4', { token: lina, body: { status: 'delivered' } });
+      log('=== Lina livre une deuxième fois la commande 3 ===');
+      log();
+      await call('PATCH', '/v1/orders/3', { token: lina, body: { status: 'delivered' } });
+
+      log('=== Où est le contrôle : toutes les routes de l\'API et leur garde, lues au démarrage ===');
+      log('(Si une route n\'a pas de garde en premier, createApp lève une erreur et l\'API ne démarre pas.)');
+      log();
+      const { createApp } = await import('../../src/app.js');
+      const { openDb } = await import('../../src/db.js');
+      const { randomBytes } = await import('node:crypto');
+      const app = createApp({ db: openDb(':memory:'), jwtSecret: randomBytes(32).toString('hex'), bcryptCost: 4 });
+      const walk = (router) => router.stack.forEach((l) => {
+        if (l.route) log(`  ${Object.keys(l.route.methods)[0].toUpperCase().padEnd(6)} /v1${l.route.path.padEnd(36)} garde : ${l.route.stack[0].handle.isGuard ? 'oui' : 'NON'}`);
+        else if (l.handle?.stack) walk(l.handle);
+      });
+      walk(app.router);
+      log();
+      log('=== Sabotage : on ajoute une route sans garde ===');
+      log();
+      const { assertEveryRouteGuarded } = await import('../../src/auth.js');
+      const { default: express } = await import('express');
+      const r = express.Router();
+      r.get('/admin/export-clients', (req, res) => res.json([]));
+      app.use('/v1', r);
+      try {
+        assertEveryRouteGuarded(app.router);
+        log('Pas détecté !');
+      } catch (err) {
+        log(`Démarrage refusé : ${err.message}`);
+      }
+    },
+  },
 };

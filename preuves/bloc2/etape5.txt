@@ -1,0 +1,82 @@
+=== La route admin GET /v1/admin/orders, appelée par l'admin ===
+
+>>> GET /v1/admin/orders?limit=3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODA1NTgsImV4cCI6MTc5NzE4MTQ1OCwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDUifQ.FufBWp1iHtN2CNRFk8BWe5aewpECJ74lBjtFbASHjiM
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"},{"id":4999,"restaurantId":17,"userId":156,"status":"pending","totalCents":4000,"createdAt":"2026-04-15T03:00:00.000Z"},{"id":4998,"restaurantId":9,"userId":16,"status":"pending","totalCents":4850,"createdAt":"2026-04-15T02:30:00.000Z"}],"nextCursor":"4998"}
+
+=== La même route, appelée par une cliente (Alice) ===
+
+>>> GET /v1/admin/orders?limit=3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNTU4LCJleHAiOjE3OTcxODE0NTgsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.WEDwg07bpVaxHYzxPEQzE8WQLvibfEiEqvZ-LIxxN0g
+<<< HTTP 403 Forbidden
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/403","title":"Accès refusé","status":403,"detail":"Votre rôle ne permet pas cette action."}
+
+=== La même route, sans jeton ===
+
+>>> GET /v1/admin/orders?limit=3
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton manquant : connectez-vous avec POST /v1/auth/login, puis envoyez l'en-tête Authorization: Bearer <jeton>."}
+
+=== Lina (livreuse) passe à « delivered » la commande 3, qu'elle livre ===
+
+>>> PATCH /v1/orders/3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY291cmllciIsImlhdCI6MTc5NzE4MDU1OSwiZXhwIjoxNzk3MTgxNDU5LCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6IjIwMyJ9.o3PtYxZnCG3UixF23ElhOPB4Ay8d9C5kK47PfMmCxJs
+>>> Content-Type: application/json
+>>> {"status":"delivered"}
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":3,"status":"delivered","restaurant":{"id":10,"name":"Tacos Bernard"},"user":{"id":172,"firstName":"Julie","memberSince":"2025-06-22T00:00:00.000Z"},"items":[{"dishId":49,"name":"Dessert maison","quantity":1,"unitPriceCents":950}],"totalCents":950,"createdAt":"2026-01-01T01:00:00.000Z","subtotalCents":950,"discountCents":0,"promoCode":null}
+
+=== Alice (cliente) essaie de passer sa commande 1 à « delivered » ===
+
+>>> PATCH /v1/orders/1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNTU4LCJleHAiOjE3OTcxODE0NTgsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.WEDwg07bpVaxHYzxPEQzE8WQLvibfEiEqvZ-LIxxN0g
+>>> Content-Type: application/json
+>>> {"status":"delivered"}
+<<< HTTP 403 Forbidden
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/403","title":"Accès refusé","status":403,"detail":"Votre rôle ne permet pas cette action."}
+
+=== Lina essaie de livrer la commande 4, qui est attribuée à Malik ===
+
+>>> PATCH /v1/orders/4
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY291cmllciIsImlhdCI6MTc5NzE4MDU1OSwiZXhwIjoxNzk3MTgxNDU5LCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6IjIwMyJ9.o3PtYxZnCG3UixF23ElhOPB4Ay8d9C5kK47PfMmCxJs
+>>> Content-Type: application/json
+>>> {"status":"delivered"}
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La commande 4 n'existe pas."}
+
+=== Lina livre une deuxième fois la commande 3 ===
+
+>>> PATCH /v1/orders/3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY291cmllciIsImlhdCI6MTc5NzE4MDU1OSwiZXhwIjoxNzk3MTgxNDU5LCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6IjIwMyJ9.o3PtYxZnCG3UixF23ElhOPB4Ay8d9C5kK47PfMmCxJs
+>>> Content-Type: application/json
+>>> {"status":"delivered"}
+<<< HTTP 409 Conflict
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/409","title":"Conflit","status":409,"detail":"La commande 3 est « delivered » : seule une commande payée peut être livrée."}
+
+=== Où est le contrôle : toutes les routes de l'API et leur garde, lues au démarrage ===
+(Si une route n'a pas de garde en premier, createApp lève une erreur et l'API ne démarre pas.)
+
+  PUT    /v1/couriers/:courierId/location        garde : oui
+  POST   /v1/auth/login                          garde : oui
+  POST   /v1/auth/register                       garde : oui
+  GET    /v1/couriers/:courierId/location        garde : oui
+  GET    /v1/orders                              garde : oui
+  GET    /v1/admin/orders                        garde : oui
+  GET    /v1/orders/:orderId                     garde : oui
+  POST   /v1/restaurants/:restaurantId/orders    garde : oui
+  POST   /v1/orders/:orderId/payments            garde : oui
+  PATCH  /v1/orders/:orderId                     garde : oui
+  GET    /v1/users/:userId                       garde : oui
+
+=== Sabotage : on ajoute une route sans garde ===
+
+Démarrage refusé : Route sans règle d'accès : GET /admin/export-clients. Ajoutez allow(...) ou publicRoute en premier.

@@ -2,7 +2,9 @@ import express from 'express';
 import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
-import { authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS } from './auth.js';
+import {
+  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS,
+} from './auth.js';
 
 export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTtlSeconds = MAX_TOKEN_TTL_SECONDS }) {
   // Sans clé de signature correcte, l'API refuse de démarrer plutôt que de tourner sans protection.
@@ -131,23 +133,28 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     return { page, nextCursor: rows.length > pageSize ? String(page[page.length - 1].id) : null };
   }
 
-  // 1. Lister les commandes : un client voit les siennes, un livreur celles qu'il livre.
-  v1.get('/orders', allow(...ANY), (req, res) => {
+  // 1. Lister ses commandes : un client voit les siennes, un livreur celles qu'il livre.
+  v1.get('/orders', allow('client', 'courier'), (req, res) => {
     const { id, role } = req.auth;
-    const { page, nextCursor } = paginate(req, (cursor, n) => (
-      role === 'client' ? listOrdersOfClient.all(id, cursor, n)
-        : role === 'courier' ? listOrdersOfCourier.all(id, cursor, n)
-          : listOrders.all(cursor, n)));
+    const { page, nextCursor } = paginate(req, (cursor, n) => (role === 'client'
+      ? listOrdersOfClient.all(id, cursor, n)
+      : listOrdersOfCourier.all(id, cursor, n)));
+    res.json({ data: page.map(toOrderSummary), nextCursor });
+  });
+
+  // Bloc 2, étape 5 : route admin, toutes les commandes de tous les clients.
+  v1.get('/admin/orders', allow('admin'), (req, res) => {
+    const { page, nextCursor } = paginate(req, (cursor, n) => listOrders.all(cursor, n));
     res.json({ data: page.map(toOrderSummary), nextCursor });
   });
 
   // 2. Consulter une commande
-  v1.get('/orders/:orderId', allow(...ANY), (req, res) => {
+  v1.get('/orders/:orderId', allow('client', 'courier', 'admin'), (req, res) => {
     res.json(getOrder(parseId(req.params.orderId, 'orderId'), req.auth));
   });
 
   // 3. Créer une commande dans un restaurant
-  v1.post('/restaurants/:restaurantId/orders', allow(...ANY), (req, res) => {
+  v1.post('/restaurants/:restaurantId/orders', allow('client'), (req, res) => {
     const restaurantId = parseId(req.params.restaurantId, 'restaurantId');
     if (!db.prepare('SELECT 1 FROM restaurants WHERE id = ?').get(restaurantId)) {
       throw new ApiError(404, `Le restaurant ${restaurantId} n'existe pas.`);
@@ -174,7 +181,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
   // 4. Payer une commande
   const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
-  v1.post('/orders/:orderId/payments', allow(...ANY), (req, res) => {
+  v1.post('/orders/:orderId/payments', allow('client'), (req, res) => {
     const orderId = parseId(req.params.orderId, 'orderId');
     const key = req.get('Idempotency-Key');
     if (!key || key.length < 8 || key.length > 100) {
@@ -219,6 +226,28 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     res.status(201).type('application/json').send(body);
   });
 
+  // Bloc 2, étape 5 : un livreur passe une commande qu'il livre à « delivered ». Un client ne peut pas (403).
+  const ORDER_STATUSES = ['pending', 'paid', 'delivered'];
+  const markDelivered = db.prepare("UPDATE orders SET status = 'delivered' WHERE id = ? AND courier_id = ? AND status = 'paid'");
+
+  v1.patch('/orders/:orderId', allow('courier'), (req, res) => {
+    const orderId = parseId(req.params.orderId, 'orderId');
+    const { status } = req.body ?? {}; // seul champ lu
+    if (!ORDER_STATUSES.includes(status)) {
+      throw new ApiError(422, 'Statut inconnu.', { errors: [{ field: 'status', message: `status doit valoir l'une de ces valeurs : ${ORDER_STATUSES.join(', ')}.` }] });
+    }
+    if (status !== 'delivered') {
+      throw new ApiError(422, 'Transition refusée.', { errors: [{ field: 'status', message: 'Un livreur peut seulement passer une commande à "delivered".' }] });
+    }
+    const order = db.prepare('SELECT id, courier_id, status FROM orders WHERE id = ?').get(orderId);
+    if (!order || order.courier_id !== req.auth.id) throw new ApiError(404, `La commande ${orderId} n'existe pas.`);
+    // La condition est aussi dans l'UPDATE : deux requêtes en même temps ne peuvent pas livrer deux fois.
+    if (markDelivered.run(orderId, req.auth.id).changes === 0) {
+      throw new ApiError(409, `La commande ${orderId} est « ${order.status} » : seule une commande payée peut être livrée.`);
+    }
+    res.json(getOrder(orderId, req.auth));
+  });
+
   // 5. Consulter le profil d'un utilisateur
   v1.get('/users/:userId', allow(...ANY), (req, res) => {
     const userId = parseId(req.params.userId, 'userId');
@@ -230,5 +259,6 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
 
   app.use(notFoundRoute);
   app.use(errorHandler);
+  assertEveryRouteGuarded(app.router);
   return app;
 }
