@@ -134,3 +134,26 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
 - **Ce qu'on a écarté, et pourquoi :**
   - Un middleware global `v1.use(authenticate)` avec une liste des routes publiques à côté. Il protège tout par défaut, mais la règle de rôle reste séparée de la route, et une route publique oubliée dans la liste casse sans prévenir. Avec la garde sur chaque route, on voit la règle en lisant la route.
   - Laisser l'admin passer partout (« l'admin a tous les droits »). Notre admin *voit* tout, mais il ne commande pas, ne paie pas et ne livre pas à la place des autres. Chaque droit est donné explicitement.
+
+## Étape 6 — Une connexion qu'on ne peut pas forcer
+- **Ce qu'on a décidé :**
+  - **On compte les échecs par compte ET par adresse IP.**
+    - Par compte : au bout de **5 échecs en 15 minutes**, le compte est bloqué **15 minutes**.
+    - Par IP : au bout de **20 échecs en 15 minutes**, tous comptes confondus, l'IP est bloquée 15 minutes.
+  - Pendant le blocage, l'API répond **429** avec `Retry-After` (en secondes), **avant même de regarder le mot de passe**. Même le bon mot de passe est refusé.
+  - On compte **par e-mail tapé**, que le compte existe ou non. Un e-mail inconnu se bloque exactement comme un vrai compte.
+  - L'essai est compté **avant** l'attente de bcrypt. Si on envoie 100 requêtes en même temps, seules les 5 premières passent. Une connexion réussie remet le compteur du compte à zéro.
+  - **Journaux :** chaque échec écrit une ligne JSON `{"event":"login_failed","email","ip","failures","at"}`, et chaque refus une ligne `login_blocked`. **Jamais le mot de passe tenté.** La preuve vérifie qu'aucun des 5 mots de passe essayés n'apparaît dans les journaux.
+  - En plus : l'inscription est limitée à 10 par IP et par heure (réponse à la remarque de l'étape 1 sur le 409).
+- **Pourquoi :**
+  - Par compte seulement, un attaquant qui essaie un seul mot de passe sur 10 000 comptes (« password spraying ») ne serait jamais bloqué. Par IP seulement, un attaquant qui a 1 000 IP (un botnet) essaierait 20 000 mots de passe sur le même compte. Les deux compteurs couvrent les deux attaques.
+  - 5 essais : un humain qui se trompe se rend compte avant le 5e essai. 15 minutes : c'est assez gênant pour un robot (au plus 480 essais par jour sur un compte, au lieu de 144 000), et pas trop pour un vrai client, qui peut attendre ou réinitialiser son mot de passe.
+  - Le blocage avant la vérification : si le bon mot de passe passait pendant le blocage, l'attaquant continuerait d'essayer et saurait qu'il a trouvé en voyant le 200.
+  - Compter les e-mails inconnus aussi : sinon, un 429 voudrait dire « ce compte existe » et on retomberait sur l'énumération du cas 2.
+  - On note les échecs pour voir une attaque (la nuit agitée du cas 2), mais un mot de passe tenté est souvent un vrai mot de passe mal tapé, ou celui d'un autre site. Il n'a rien à faire dans des fichiers que beaucoup de gens peuvent lire.
+  - **La limite du TP 1 ne suffit pas :** 100 requêtes par minute et par IP, c'est 144 000 essais par jour sur un même compte depuis une seule IP, et aucune limite si l'attaquant change d'IP. Elle protège le serveur contre la surcharge, pas les comptes contre la force brute. Les deux restent en place.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Bloquer le compte jusqu'à une action de l'admin : n'importe qui pourrait bloquer le compte de quelqu'un d'autre en tapant 5 mauvais mots de passe (déni de service). 15 minutes limitent ce risque.
+  - Un délai qui double à chaque échec : c'est plus fin, mais plus dur à expliquer et à tester. Le blocage fixe suffit.
+  - Un CAPTCHA après 3 échecs : il faudrait un service extérieur et un front, ce qu'on n'a pas.
+  - Le compteur dans la base : c'est mieux si on a plusieurs serveurs, mais il faudrait écrire à chaque essai. On garde la mémoire, comme au TP 1, et Redis le jour où on aura plusieurs serveurs.

@@ -1,0 +1,77 @@
+=== 5 mauvais mots de passe sur le compte d'Alice, puis le bon ===
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"azerty"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"123456"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"motdepasse"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"alice2026"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"soleil"}
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"E-mail ou mot de passe incorrect."}
+
+--- 6e appel, avec le BON mot de passe ---
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"alice@miamzy.test","password":"••••••••"}
+<<< HTTP 429 Too Many Requests
+<<< content-type: application/problem+json; charset=utf-8
+<<< retry-after: 900
+<<< {"type":"https://miamzy.example/problems/429","title":"Trop de requêtes","status":429,"detail":"Trop de tentatives de connexion. Réessayez dans 15 minute(s)."}
+
+=== Pendant ce temps, Bob se connecte normalement : le blocage ne touche que le compte attaqué ===
+
+POST /v1/auth/login (bob@miamzy.test) : HTTP 200, jeton reçu : true
+
+=== Un e-mail qui n'existe pas est bloqué de la même façon (sinon le blocage dirait qui est inscrit) ===
+
+>>> POST /v1/auth/login
+>>> Content-Type: application/json
+>>> {"email":"inconnu@miamzy.test","password":"x"}
+<<< HTTP 429 Too Many Requests
+<<< content-type: application/problem+json; charset=utf-8
+<<< retry-after: 900
+<<< {"type":"https://miamzy.example/problems/429","title":"Trop de requêtes","status":429,"detail":"Trop de tentatives de connexion. Réessayez dans 15 minute(s)."}
+
+=== Les journaux du serveur pendant la série ===
+
+{"event":"login_failed","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","failures":1,"at":"2026-12-13T16:50:41.966Z"}
+{"event":"login_failed","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","failures":2,"at":"2026-12-13T16:50:42.212Z"}
+{"event":"login_failed","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","failures":3,"at":"2026-12-13T16:50:42.458Z"}
+{"event":"login_failed","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","failures":4,"at":"2026-12-13T16:50:42.698Z"}
+{"event":"login_failed","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","failures":5,"at":"2026-12-13T16:50:42.938Z"}
+{"event":"login_blocked","email":"alice@miamzy.test","ip":"::ffff:127.0.0.1","retryAfter":900,"at":"2026-12-13T16:50:42.939Z"}
+{"event":"login_failed","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","failures":1,"at":"2026-12-13T16:50:43.419Z"}
+{"event":"login_failed","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","failures":2,"at":"2026-12-13T16:50:43.659Z"}
+{"event":"login_failed","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","failures":3,"at":"2026-12-13T16:50:43.898Z"}
+{"event":"login_failed","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","failures":4,"at":"2026-12-13T16:50:44.137Z"}
+{"event":"login_failed","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","failures":5,"at":"2026-12-13T16:50:44.375Z"}
+{"event":"login_blocked","email":"inconnu@miamzy.test","ip":"::ffff:127.0.0.1","retryAfter":900,"at":"2026-12-13T16:50:44.376Z"}
+
+Mots de passe tentés présents dans les journaux : aucun

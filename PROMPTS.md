@@ -163,3 +163,13 @@ Elle a proposé la vérification au démarrage : l'API parcourt ses propres rout
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Le message d'erreur du sabotage ne donne pas le préfixe `/v1` du routeur (Express ne garde pas ce préfixe sur les sous-routeurs). On l'a laissé tel quel : le chemin suffit pour trouver la route.
+
+## Étape 6
+**Ce qu'on a demandé à l'IA :**
+> L'étape 6 du sujet : 5 échecs, 429 avec Retry-After, le bon mot de passe refusé pendant le blocage, des journaux sans mot de passe.
+
+**Ce qu'elle a bien fait :**
+Elle compte l'essai avant l'attente de bcrypt, pour que des requêtes envoyées en même temps ne passent pas toutes. Elle compte aussi les e-mails qui n'existent pas, pour que le blocage ne révèle pas qui est inscrit. Les journaux vont dans une fonction qu'on peut remplacer, et la preuve les relit pour vérifier qu'aucun mot de passe tenté n'y est.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Dans sa première version, une connexion réussie depuis une IP qui avait déjà 19 échecs posait quand même le blocage de l'IP au 20e essai, alors que la connexion était bonne. On a corrigé : une réussite retire l'essai du compteur de l'IP et lève le blocage si on repasse sous la limite.

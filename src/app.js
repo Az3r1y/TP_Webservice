@@ -6,7 +6,9 @@ import {
   assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS,
 } from './auth.js';
 
-export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTtlSeconds = MAX_TOKEN_TTL_SECONDS }) {
+export function createApp({
+  db, limits = {}, bcryptCost = 12, jwtSecret, tokenTtlSeconds = MAX_TOKEN_TTL_SECONDS, log = console.warn,
+}) {
   // Sans clé de signature correcte, l'API refuse de démarrer plutôt que de tourner sans protection.
   checkTokenConfig({ jwtSecret, tokenTtlSeconds });
   const allow = makeAllow(makeAuthenticator({ db, jwtSecret }));
@@ -21,7 +23,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
   app.use(express.json());
   const v1 = express.Router();
   app.use('/v1', v1);
-  v1.use(authRoutes({ db, bcryptCost, jwtSecret, tokenTtlSeconds }));
+  v1.use(authRoutes({ db, bcryptCost, jwtSecret, tokenTtlSeconds, limits: limits.login, registerLimits: limits.register, log }));
   v1.use(couriers.reads);
 
   function transaction(fn) {

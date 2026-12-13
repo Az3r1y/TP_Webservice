@@ -240,4 +240,36 @@ export const steps = {
       }
     },
   },
+
+  6: {
+    // Les journaux du serveur sont récupérés ici au lieu d'aller dans la console, pour les mettre dans la preuve.
+    options: { log: (line) => serverLogs.push(line) },
+    async run({ call, log }) {
+      const tries = ['azerty', '123456', 'motdepasse', 'alice2026', 'soleil'];
+      log('=== 5 mauvais mots de passe sur le compte d\'Alice, puis le bon ===');
+      log();
+      for (const password of tries) {
+        await call('POST', '/v1/auth/login', { body: { email: 'alice@miamzy.test', password } });
+      }
+      log('--- 6e appel, avec le BON mot de passe ---');
+      log();
+      await call('POST', '/v1/auth/login', { body: { email: 'alice@miamzy.test', password: process.env.DEMO_PASSWORD } });
+      log('=== Pendant ce temps, Bob se connecte normalement : le blocage ne touche que le compte attaqué ===');
+      log();
+      const bob = await call('POST', '/v1/auth/login', { body: { email: 'bob@miamzy.test', password: process.env.DEMO_PASSWORD }, quiet: true });
+      log(`POST /v1/auth/login (bob@miamzy.test) : HTTP ${bob.status}, jeton reçu : ${Boolean(bob.json?.accessToken)}`);
+      log();
+      log('=== Un e-mail qui n\'existe pas est bloqué de la même façon (sinon le blocage dirait qui est inscrit) ===');
+      log();
+      for (let i = 0; i < 5; i++) await call('POST', '/v1/auth/login', { body: { email: 'inconnu@miamzy.test', password: 'x' }, quiet: true });
+      await call('POST', '/v1/auth/login', { body: { email: 'inconnu@miamzy.test', password: 'x' } });
+      log('=== Les journaux du serveur pendant la série ===');
+      log();
+      for (const line of serverLogs) log(line);
+      log();
+      const leaked = tries.filter((p) => serverLogs.some((line) => line.includes(p)));
+      log(`Mots de passe tentés présents dans les journaux : ${leaked.length ? leaked.join(', ') : 'aucun'}`);
+    },
+  },
 };
+const serverLogs = [];

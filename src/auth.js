@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { ApiError } from './errors.js';
+import { rateLimit } from './rateLimit.js';
 
 // Bloc 2, étape 2 : jetons signés HS256, 15 minutes au plus.
 const ALGORITHM = 'HS256';
@@ -98,22 +99,84 @@ export const toAccount = (u) => ({
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
 
-export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds }) {
+// Bloc 2, étape 6 : compteur d'échecs. Au bout de `max` échecs dans une fenêtre de `lockMs`, la clé (un compte ou
+// une IP) est bloquée pendant `lockMs`. En mémoire, comme la limite du TP 1 : avec plusieurs serveurs, il faudrait Redis.
+function failureCounter({ max, lockMs }) {
+  const entries = new Map(); // clé -> { failures, windowEnd, lockedUntil }
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, e] of entries) if (Math.max(e.windowEnd, e.lockedUntil) <= now) entries.delete(k);
+  }, lockMs).unref();
+  const current = (key, now) => {
+    let e = entries.get(key);
+    if (!e || Math.max(e.windowEnd, e.lockedUntil) <= now) {
+      e = { failures: 0, windowEnd: now + lockMs, lockedUntil: 0 };
+      entries.set(key, e);
+    }
+    return e;
+  };
+  return {
+    // Secondes avant la fin du blocage, 0 si la clé n'est pas bloquée.
+    retryAfter: (key, now) => {
+      const { lockedUntil } = current(key, now);
+      return lockedUntil > now ? Math.ceil((lockedUntil - now) / 1000) : 0;
+    },
+    fail: (key, now) => {
+      const e = current(key, now);
+      e.failures++;
+      if (e.failures >= max) e.lockedUntil = now + lockMs;
+      return e.failures;
+    },
+    undo: (key, now) => {
+      const e = current(key, now);
+      e.failures--;
+      if (e.failures < max) e.lockedUntil = 0;
+    },
+    reset: (key) => entries.delete(key),
+  };
+}
+
+export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds, limits = {}, registerLimits = {}, log = console.warn }) {
   const router = express.Router();
   // Hash d'un mot de passe aléatoire : quand l'e-mail n'existe pas, on compare quand même avec lui.
   // La réponse prend alors le même temps que pour un vrai compte, et le temps ne dit pas si le compte existe.
   const dummyHash = bcrypt.hashSync(randomBytes(32).toString('hex'), bcryptCost);
   const credentialsByEmail = db.prepare('SELECT id, role, password_hash FROM users WHERE email = ?');
+  // 5 échecs sur un même compte, ou 20 depuis une même IP (tous comptes confondus) : bloqué 15 minutes.
+  const { maxFailures = 5, maxFailuresPerIp = 20, lockMs = 15 * 60_000 } = limits;
+  const perAccount = failureCounter({ max: maxFailures, lockMs });
+  const perIp = failureCounter({ max: maxFailuresPerIp, lockMs });
 
   router.post('/auth/login', publicRoute, async (req, res) => {
     const { email, password } = req.body ?? {};
     if (typeof email !== 'string' || typeof password !== 'string') {
       throw new ApiError(400, 'Envoyez { "email": "...", "password": "..." }.');
     }
-    const user = credentialsByEmail.get(email.trim().toLowerCase());
+    const account = email.trim().toLowerCase();
+    const now = Date.now();
+    // Le blocage passe AVANT la vérification du mot de passe : pendant le blocage, même le bon est refusé.
+    // On compte par e-mail tapé, que le compte existe ou non : sinon le blocage dirait quels e-mails sont inscrits.
+    const wait = Math.max(perAccount.retryAfter(account, now), perIp.retryAfter(req.ip, now));
+    if (wait > 0) {
+      log(JSON.stringify({ event: 'login_blocked', email: account, ip: req.ip, retryAfter: wait, at: new Date(now).toISOString() }));
+      throw new ApiError(429, `Trop de tentatives de connexion. Réessayez dans ${Math.ceil(wait / 60)} minute(s).`, {
+        headers: { 'Retry-After': String(wait) },
+      });
+    }
+    // L'essai est compté avant l'attente de bcrypt : 100 requêtes envoyées en même temps ne donnent pas 100 essais.
+    const failures = perAccount.fail(account, now);
+    perIp.fail(req.ip, now);
+
+    const user = credentialsByEmail.get(account);
     const ok = await bcrypt.compare(password, user?.password_hash ?? dummyHash);
-    // Même code, même message, que le compte existe ou non : la réponse ne dit pas quel e-mail est inscrit.
-    if (!user || !ok) throw new ApiError(401, 'E-mail ou mot de passe incorrect.');
+    if (!user || !ok) {
+      // Dans les journaux : l'e-mail, l'IP, le nombre d'échecs. Jamais le mot de passe tenté.
+      log(JSON.stringify({ event: 'login_failed', email: account, ip: req.ip, failures, at: new Date().toISOString() }));
+      // Même code, même message, que le compte existe ou non : la réponse ne dit pas quel e-mail est inscrit.
+      throw new ApiError(401, 'E-mail ou mot de passe incorrect.');
+    }
+    perAccount.reset(account);
+    perIp.undo(req.ip, now); // une connexion réussie ne compte pas comme un échec pour l'IP
     res.json({ accessToken: issueUserToken(user, { jwtSecret, tokenTtlSeconds }), tokenType: 'Bearer', expiresIn: tokenTtlSeconds });
   });
   const accountById = db.prepare(findAccount);
@@ -123,7 +186,10 @@ export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds }) 
     INSERT INTO users (first_name, last_name, email, phone, password_hash, address, created_at, role)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'client')`);
 
-  router.post('/auth/register', publicRoute, async (req, res) => {
+  // 10 inscriptions par IP et par heure : ça freine la création de faux comptes, et le test « cet e-mail est-il inscrit ? » (409).
+  const registerPerIp = rateLimit({ max: 10, windowMs: 60 * 60_000, unit: 'inscriptions', key: (req) => `register:${req.ip}`, ...registerLimits });
+
+  router.post('/auth/register', publicRoute, registerPerIp, async (req, res) => {
     const body = req.body ?? {};
     // Liste blanche : seuls ces champs sont lus. "role", "id" ou "createdAt" envoyés par le client sont ignorés.
     const { email, password, firstName, lastName, phone = '', address = '' } = body;
