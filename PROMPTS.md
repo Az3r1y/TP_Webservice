@@ -215,3 +215,17 @@ Elle a mis le scope et le restaurant dans le jeton, mais la garde les relit en b
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Rien dans le code. On a vérifié une chose en plus : le jeton partenaire a `sub: "partner:1"`. Si la vérification du `typ` manquait, `Number("partner:1")` donnerait `NaN`, aucun utilisateur ne serait trouvé, et la garde répondrait 401. Le partenaire ne peut donc pas être pris pour l'utilisateur 1.
+
+## Étape 11
+**Ce qu'on a demandé à l'IA :**
+> L'étape 11 du sujet : au moins 6 tests qui rejouent les attaques, une seule commande, et le README.
+
+**Ce qu'elle a bien fait :**
+Elle a écrit 11 tests au lieu de 6, un par règle du cours. Chaque test compare une photo de la base avant et après l'attaque, au lieu de regarder seulement le code de statut. Elle a refait le sabotage du TP 1 en script, pour qu'on puisse le relancer : 12 protections cassées, et à chaque fois le bon test devient rouge.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Deux tests ne pouvaient pas échouer pour la bonne raison.
+- Le test « jeton d'un compte supprimé » signait le jeton avec une mauvaise clé. Il était donc refusé à cause de la signature, pas parce que le compte n'existe plus. On utilise maintenant la vraie clé de l'API du test.
+- Le test de recherche comparait le nombre de pizzerias à une requête sur la base de test, qui n'en contient parfois aucune. « 0 = 0 » passait toujours. On ajoute maintenant une pizzeria avant la recherche, et on vérifie qu'elle est trouvée.
+
+Le script de sabotage n'affichait rien au premier essai, parce que `node --test test/` ne prend pas un dossier. On passe maintenant le même motif que `npm test` (`test/*.test.js`).

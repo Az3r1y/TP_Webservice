@@ -1,0 +1,41 @@
+Sabotages des protections du bloc 2 : pour chacun, les tests qui deviennent rouges.
+
+Avant tout sabotage : 20 tests verts, 0 rouge.
+
+--- On lit le jeton au lieu de le vérifier (jwt.decode) (src/auth.js)
+    ✖ jeton falsifié (incident 3) : rôle modifié, sans signature, autre clé ou expiré, tous refusés en 401
+
+--- Un client voit toutes les commandes (src/app.js)
+    ✖ BOLA (cas 1) : Bob ne voit, ne paie et ne consulte rien d'Alice, et rien n'est écrit en base
+
+--- La route admin accepte aussi les clients (src/app.js)
+    ✖ BFLA (cas 5) : un client n'appelle ni la route admin ni la livraison, le livreur oui
+
+--- Un livreur peut envoyer la position d'un autre (src/couriers.js)
+    ✖ BFLA (cas 5) : un client n'appelle ni la route admin ni la livraison, le livreur oui
+
+--- Plus de blocage après 5 échecs (src/auth.js)
+    ✖ force brute (cas 2) : 5 échecs puis 429 + Retry-After, même avec le bon mot de passe, et aucun mot de passe dans les journaux
+
+--- Le mot de passe tenté est écrit dans les journaux (src/auth.js)
+    ✖ force brute (cas 2) : 5 échecs puis 429 + Retry-After, même avec le bon mot de passe, et aucun mot de passe dans les journaux
+
+--- Le client de la commande vient du corps de la requête (src/app.js)
+    ✖ mass assignment (cas 6) : rôle, prix, statut et propriétaire envoyés par le client sont ignorés, valeurs interdites en 422
+
+--- La recherche colle le texte reçu dans le SQL (src/app.js)
+    ✖ injection SQL (cas 7) : la recherche renvoie 0 résultat pour une injection, et les pizzerias pour « piz »
+
+--- Le partenaire lit n'importe quel restaurant (src/app.js)
+    ✖ jeton partenaire (cas 4) : lecture de son restaurant seulement, rien en écriture, révocable seul
+
+--- Un partenaire révoqué garde son accès (src/auth.js)
+    ✖ jeton partenaire (cas 4) : lecture de son restaurant seulement, rien en écriture, révocable seul
+
+--- Le contrôle « une garde sur chaque route » ne fait plus rien (src/auth.js)
+    ✖ refus par défaut : une route ajoutée sans garde empêche l'API de démarrer
+
+--- Une clé de 32 fois la même lettre est acceptée (src/auth.js)
+    ✖ secrets (cas 8) : l'API refuse de démarrer sans clé, avec une clé courte ou pas aléatoire
+
+Après avoir remis le code : 0 test rouge.

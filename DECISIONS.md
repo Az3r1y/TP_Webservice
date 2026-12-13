@@ -243,3 +243,30 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Faire passer le partenaire pour un utilisateur avec un rôle « partner » dans la table `users` : il aurait un mot de passe, un profil, et passerait par les routes des utilisateurs. C'est un autre type d'accès, on l'a séparé.
   - Une liste noire de jetons (par `jti`) : on révoque le partenaire entier, ce qui suffit ici et ne demande qu'une colonne. Une liste par jeton servirait si un même partenaire avait plusieurs jetons à couper séparément.
   - Tout OAuth 2 (écran d'autorisation, codes, refresh tokens) : c'est le bonus de l'étape 12.
+
+## Étape 11 — Les tests de sécurité
+- **Ce qu'on a décidé :**
+  - **11 tests de sécurité** dans `test/security.test.js`. Chacun rejoue une attaque et vérifie le refus, avec au moins une attaque par règle du cours :
+    - sans jeton (401) ;
+    - jeton falsifié (incident 3) ;
+    - BOLA (cas 1) ;
+    - BFLA (cas 5) ;
+    - refus par défaut ;
+    - force brute (cas 2) ;
+    - mass assignment (cas 6) ;
+    - injection SQL (cas 7) ;
+    - jeton partenaire (cas 4) ;
+    - secrets (cas 8) ;
+    - la vraie connexion.
+  - **Un test de sécurité vérifie deux choses :** le bon code d'erreur, ET rien de modifié en base. La fonction `snapshot(db)` photographie les utilisateurs et leur rôle, les commandes (propriétaire, statut, total), le nombre de paiements et les partenaires, avant et après l'attaque. Les deux photos doivent être identiques.
+  - **Les comptes et les jetons des tests :** chaque test démarre sa propre API sur une base en mémoire, avec le vrai seed (en plus petit) et les 5 comptes de démo. Le mot de passe de test est en dur dans `test/helpers.js` (`mot-de-passe-de-test`), ce n'est pas un secret : la base est effacée à la fin du test. La clé de signature est tirée au hasard pour chaque test. Les jetons sont fabriqués avec `issueUserToken`, la fonction même de la route de connexion. On évite ainsi bcrypt et la limite de débit dans chaque test, et un test dédié passe par la vraie connexion. Le coût de bcrypt est descendu à 4 dans les tests seulement, ce qui fait passer la suite de plusieurs secondes à moins d'une seconde.
+  - **Une seule commande, `npm test`,** lance les 20 tests : les 9 du TP 1 et les 11 du bloc 2. Les tests du TP 1 envoient maintenant un jeton, mais vérifient toujours la même chose.
+  - **On a vérifié que les tests peuvent échouer.** `preuves/bloc2/sabotage.js` casse 12 protections une par une : `jwt.decode` au lieu de `jwt.verify`, un client qui voit tout, une route admin ouverte aux clients, plus de blocage, le mot de passe dans les journaux, le SQL concaténé, un partenaire révoqué qui garde l'accès… Pour chacune, le test prévu devient rouge, et un seul. Le script remet ensuite le code d'origine.
+- **Pourquoi :**
+  - Un refus qui renvoie le bon code mais écrit quand même en base serait une faille, même avec un « 403 » à l'écran. La photo de la base attrape ce cas.
+  - Chaque attaque du cours est maintenant rejouée automatiquement. Si quelqu'un retire une protection en modifiant le code, un test devient rouge avant que ça parte en production.
+  - Le sabotage : un test de sécurité qui reste vert quoi qu'on fasse donne une fausse confiance. C'est le même piège qu'à l'étape 8 du TP 1.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Passer par la vraie connexion dans chaque test : avec bcrypt et la limite de 5 échecs, les tests seraient lents et se gêneraient entre eux. Un seul test le fait.
+  - Un outil de scan automatique (OWASP ZAP) : il trouve des failles génériques, mais il ne sait pas qu'Alice ne doit pas voir la commande de Bob. Ces règles sont propres à notre API, et c'est à nous de les tester.
+  - Supertest : `fetch` est inclus dans Node et suffit pour appeler une API qui tourne sur un port au hasard.
