@@ -44,9 +44,15 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     status: o.status, totalCents: o.total_cents, createdAt: o.created_at,
   });
 
-  function getOrder(id) {
+  // Bloc 2, étape 4 : qui peut voir une commande. L'identité vient toujours du jeton (req.auth), jamais de la requête.
+  // Une commande qu'on n'a pas le droit de voir répond exactement comme une commande qui n'existe pas : 404.
+  const canSee = (o, auth) => auth.role === 'admin'
+    || (auth.role === 'client' && o.user_id === auth.id)
+    || (auth.role === 'courier' && o.courier_id === auth.id);
+
+  function getOrder(id, auth) {
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
-    if (!o) throw new ApiError(404, `La commande ${id} n'existe pas.`);
+    if (!o || !canSee(o, auth)) throw new ApiError(404, `La commande ${id} n'existe pas.`);
     const restaurant = db.prepare('SELECT id, name FROM restaurants WHERE id = ?').get(o.restaurant_id);
     const user = toPublicUser(findPublicUser.get(o.user_id));
     const items = db.prepare(`
@@ -69,12 +75,8 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       throw new ApiError(400, 'Le corps de la requête doit être un objet JSON.');
     }
-    const { userId, items, promoCode } = body;
-
-    if (!isPosInt(userId)) errors.push({ field: 'userId', message: 'userId doit être un entier positif.' });
-    else if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId)) {
-      errors.push({ field: 'userId', message: `L'utilisateur ${userId} n'existe pas.` });
-    }
+    // Bloc 2 : le client de la commande, c'est celui du jeton. Un "userId" envoyé dans le corps est ignoré.
+    const { items, promoCode } = body;
 
     const lines = [];
     if (!Array.isArray(items) || items.length === 0) {
@@ -100,20 +102,20 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     }
 
     if (errors.length) throw new ApiError(422, 'La commande contient des erreurs, corrigez les champs listés dans errors.', { errors });
-    return { userId, lines, promo };
+    return { lines, promo };
   }
 
   // 1. Lister les commandes
   const DEFAULT_LIMIT = 20;
   const MAX_LIMIT = 100;
-  const listOrders = db.prepare(`
-    SELECT id, restaurant_id, user_id, status, total_cents, created_at
-    FROM orders
-    WHERE id < ?
-    ORDER BY id DESC
-    LIMIT ?`);
+  const SUMMARY = 'SELECT id, restaurant_id, user_id, status, total_cents, created_at FROM orders';
+  const listOrders = db.prepare(`${SUMMARY} WHERE id < ? ORDER BY id DESC LIMIT ?`);
+  // Bloc 2, étape 4 : le filtre sur le propriétaire est DANS la requête SQL. La base ne renvoie jamais les commandes des autres.
+  const listOrdersOfClient = db.prepare(`${SUMMARY} WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?`);
+  const listOrdersOfCourier = db.prepare(`${SUMMARY} WHERE courier_id = ? AND id < ? ORDER BY id DESC LIMIT ?`);
 
-  v1.get('/orders', allow(...ANY), (req, res) => {
+  // Pagination par curseur (TP 1, étape 3), partagée par toutes les listes de commandes.
+  function paginate(req, fetchRows) {
     const limit = req.query.limit === undefined ? DEFAULT_LIMIT : Number(req.query.limit);
     if (!Number.isInteger(limit) || limit < 1) {
       throw new ApiError(400, `limit doit être un entier positif (maximum ${MAX_LIMIT}), reçu « ${req.query.limit} ».`);
@@ -124,17 +126,24 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     }
     const pageSize = Math.min(limit, MAX_LIMIT);
     // On lit un élément de plus que la page pour savoir s'il reste une page suivante.
-    const rows = listOrders.all(cursor, pageSize + 1);
+    const rows = fetchRows(cursor, pageSize + 1);
     const page = rows.slice(0, pageSize);
-    res.json({
-      data: page.map(toOrderSummary),
-      nextCursor: rows.length > pageSize ? String(page[page.length - 1].id) : null,
-    });
+    return { page, nextCursor: rows.length > pageSize ? String(page[page.length - 1].id) : null };
+  }
+
+  // 1. Lister les commandes : un client voit les siennes, un livreur celles qu'il livre.
+  v1.get('/orders', allow(...ANY), (req, res) => {
+    const { id, role } = req.auth;
+    const { page, nextCursor } = paginate(req, (cursor, n) => (
+      role === 'client' ? listOrdersOfClient.all(id, cursor, n)
+        : role === 'courier' ? listOrdersOfCourier.all(id, cursor, n)
+          : listOrders.all(cursor, n)));
+    res.json({ data: page.map(toOrderSummary), nextCursor });
   });
 
   // 2. Consulter une commande
   v1.get('/orders/:orderId', allow(...ANY), (req, res) => {
-    res.json(getOrder(parseId(req.params.orderId, 'orderId')));
+    res.json(getOrder(parseId(req.params.orderId, 'orderId'), req.auth));
   });
 
   // 3. Créer une commande dans un restaurant
@@ -143,7 +152,8 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     if (!db.prepare('SELECT 1 FROM restaurants WHERE id = ?').get(restaurantId)) {
       throw new ApiError(404, `Le restaurant ${restaurantId} n'existe pas.`);
     }
-    const { userId, lines, promo } = validateNewOrder(req.body, restaurantId);
+    const userId = req.auth.id;
+    const { lines, promo } = validateNewOrder(req.body, restaurantId);
     const subtotal = lines.reduce((sum, l) => sum + l.dish.price_cents * l.quantity, 0);
     // La remise est calculée une seule fois, ici, sur le sous-total. Arrondie au centime le plus proche.
     const discount = promo ? Math.round((subtotal * promo.percent_off) / 100) : 0;
@@ -158,7 +168,7 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
       return id;
     });
 
-    res.status(201).location(`/v1/orders/${orderId}`).json(getOrder(orderId));
+    res.status(201).location(`/v1/orders/${orderId}`).json(getOrder(orderId, req.auth));
   });
 
   // 4. Payer une commande
@@ -170,8 +180,12 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
     if (!key || key.length < 8 || key.length > 100) {
       throw new ApiError(400, 'En-tête Idempotency-Key obligatoire (8 à 100 caractères). Générez un UUID par paiement et renvoyez le même en cas de nouvel essai.');
     }
+    // Bloc 2, étape 4 : on ne paie que sa propre commande. Celle d'un autre « n'existe pas ».
+    // Ce contrôle passe AVANT la clé d'idempotence : la clé d'un autre ne permet pas de relire sa réponse.
+    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+    if (!order || order.user_id !== req.auth.id) throw new ApiError(404, `La commande ${orderId} n'existe pas.`);
     const method = req.body?.method;
-    const request = `order:${orderId}|method:${method}`;
+    const request = `user:${req.auth.id}|order:${orderId}|method:${method}`;
 
     // On supprime les clés de plus de 24 h à chaque paiement. S'il y a beaucoup de paiements, il faudra une tâche à part.
     db.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').run(new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString());
@@ -185,8 +199,6 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
       return res.status(seen.status_code).type('application/json').send(seen.response_body);
     }
 
-    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
-    if (!order) throw new ApiError(404, `La commande ${orderId} n'existe pas.`);
     if (method !== 'card') {
       throw new ApiError(422, 'Moyen de paiement invalide.', { errors: [{ field: 'method', message: 'method doit valoir "card".' }] });
     }
@@ -210,7 +222,8 @@ export function createApp({ db, limits = {}, bcryptCost = 12, jwtSecret, tokenTt
   // 5. Consulter le profil d'un utilisateur
   v1.get('/users/:userId', allow(...ANY), (req, res) => {
     const userId = parseId(req.params.userId, 'userId');
-    const user = findPublicUser.get(userId);
+    // Bloc 2, étape 4 : son propre profil, ou n'importe lequel pour un admin. Celui d'un autre « n'existe pas ».
+    const user = (userId === req.auth.id || req.auth.role === 'admin') && findPublicUser.get(userId);
     if (!user) throw new ApiError(404, `L'utilisateur ${userId} n'existe pas.`);
     res.json(toPublicUser(user));
   });

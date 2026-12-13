@@ -143,3 +143,13 @@ Le code de l'étape 2 refusait déjà les trois jetons, il n'y a rien eu à chan
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Pour l'attaque 3, sa première version écrivait en dur dans le script la « clé de l'attaquant ». Ce n'est pas un vrai secret, mais à l'étape 9 notre recherche de secrets l'aurait trouvée, et un relecteur aurait pu croire à une fuite. La clé est maintenant tirée au hasard à chaque lancement.
+
+## Étape 4
+**Ce qu'on a demandé à l'IA :**
+> L'étape 4 du sujet : chacun ses commandes, 404 ou 403 justifié.
+
+**Ce qu'elle a bien fait :**
+Le filtre sur le propriétaire est dans le `WHERE` de chaque requête SQL. La pagination du TP 1 a été mise dans une seule fonction, partagée par toutes les listes. La preuve met Alice et Bob côte à côte sur les mêmes requêtes.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Entre l'étape 2 et l'étape 4, la revue de sécurité automatique a listé quatre routes ouvertes à tous les comptes. C'était prévu pour cette étape. Elle a quand même trouvé un point qu'on n'avait pas prévu : la clé d'idempotence était lue avant de vérifier à qui est la commande. Avec la clé d'Alice, Bob aurait pu relire la réponse de son paiement. Maintenant, on vérifie la commande d'abord, et la clé est liée au client.

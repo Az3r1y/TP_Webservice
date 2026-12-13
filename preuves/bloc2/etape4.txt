@@ -1,0 +1,89 @@
+=== Côte à côte : les mêmes requêtes avec le jeton d'Alice puis celui de Bob ===
+
+GET /v1/orders?limit=3
+    Alice : 200, commandes 4951 (client 201), 4901 (client 201), 4851 (client 201)
+    Bob : 200, commandes 4952 (client 202), 4902 (client 202), 4852 (client 202)
+
+GET /v1/orders/1 (commande d'Alice)
+    Alice : 200 commande 1 (client 201)
+    Bob : 404 La commande 1 n'existe pas.
+
+GET /v1/orders/2 (commande de Bob)
+    Alice : 404 La commande 2 n'existe pas.
+    Bob : 200 commande 2 (client 202)
+
+GET /v1/orders/999999 (commande qui n'existe pas)
+    Alice : 404 La commande 999999 n'existe pas.
+    Bob : 404 La commande 999999 n'existe pas.
+
+GET /v1/users/201 (profil d'Alice)
+    Alice : 200 profil 201 (Alice)
+    Bob : 404 L'utilisateur 201 n'existe pas.
+
+GET /v1/users/202 (profil de Bob)
+    Alice : 404 L'utilisateur 202 n'existe pas.
+    Bob : 200 profil 202 (Bob)
+
+GET /v1/users/999999 (profil qui n'existe pas)
+    Alice : 404 L'utilisateur 999999 n'existe pas.
+    Bob : 404 L'utilisateur 999999 n'existe pas.
+
+=== Payer la commande d'un autre : Bob essaie de payer la commande 51, qui est à Alice ===
+
+>>> POST /v1/orders/51/payments
+>>> Idempotency-Key: cle-de-bob-0001
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNDcxLCJleHAiOjE3OTcxODEzNzEsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAyIn0.C3a2pKsMdtFub9rtctEffvxo7pBZszO5fOSv7nXiWWU
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La commande 51 n'existe pas."}
+
+Paiements en base pour la commande 51 : 0
+
+=== Alice paie sa propre commande 51 ===
+
+>>> POST /v1/orders/51/payments
+>>> Idempotency-Key: cle-d-alice-0001
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNDcxLCJleHAiOjE3OTcxODEzNzEsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.zgqxFyFT0ODJ_NW3qR94THk7reWSoiRLTYRcai1chwY
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< {"id":1,"orderId":51,"amountCents":5080,"method":"card","status":"succeeded","createdAt":"2026-12-13T16:47:51.971Z"}
+
+=== Bob rejoue la clé d'Alice : il ne récupère pas la réponse de son paiement ===
+
+>>> POST /v1/orders/51/payments
+>>> Idempotency-Key: cle-d-alice-0001
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNDcxLCJleHAiOjE3OTcxODEzNzEsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAyIn0.C3a2pKsMdtFub9rtctEffvxo7pBZszO5fOSv7nXiWWU
+>>> Content-Type: application/json
+>>> {"method":"card"}
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La commande 51 n'existe pas."}
+
+Paiements en base pour la commande 51 : 1
+
+=== Un livreur et l'admin ===
+
+Lina (livreuse), GET /v1/orders?limit=3 : 200, commandes 4953 (client 97), 4903 (client 80), 4853 (client 154)
+Lina (livreuse), GET /v1/orders/1 (pas une de ses livraisons) : 404 La commande 1 n'existe pas.
+Lina (livreuse), GET /v1/orders/3 (elle la livre) : 200 commande 3 (client 172)
+Admin, GET /v1/orders/1 : 200 commande 1 (client 201)
+Admin, GET /v1/users/202 : 200 profil 202 (Bob)
+
+=== Le détail complet des requêtes de Bob sur les ressources d'Alice ===
+
+>>> GET /v1/orders/1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNDcxLCJleHAiOjE3OTcxODEzNzEsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAyIn0.C3a2pKsMdtFub9rtctEffvxo7pBZszO5fOSv7nXiWWU
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"La commande 1 n'existe pas."}
+
+>>> GET /v1/users/201
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNDcxLCJleHAiOjE3OTcxODEzNzEsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAyIn0.C3a2pKsMdtFub9rtctEffvxo7pBZszO5fOSv7nXiWWU
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"L'utilisateur 201 n'existe pas."}
+

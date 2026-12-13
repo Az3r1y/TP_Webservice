@@ -48,6 +48,10 @@ export function openDb(path = 'miamzy.db') {
       courier_id     INTEGER REFERENCES users(id)
     );
 
+    -- Bloc 2, étape 4 : chaque liste filtre par client ou par livreur, ces index évitent de lire toute la table.
+    CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, id);
+    CREATE INDEX IF NOT EXISTS idx_orders_courier ON orders(courier_id, id);
+
     CREATE TABLE IF NOT EXISTS promo_codes (
       code        TEXT PRIMARY KEY,
       percent_off INTEGER NOT NULL CHECK (percent_off BETWEEN 1 AND 100),

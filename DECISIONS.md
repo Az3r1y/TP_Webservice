@@ -95,3 +95,21 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
 - **Ce qu'on a écarté, et pourquoi :**
   - Décoder le jeton nous-mêmes pour « gagner une dépendance » : c'est précisément le bug de l'incident 3. La vérification est faite par une bibliothèque connue, avec l'algorithme imposé.
   - Accepter plusieurs algorithmes « au cas où » : chaque algorithme de plus est une porte de plus.
+
+## Étape 4 — Chacun ses commandes
+- **Ce qu'on a décidé :**
+  - **L'identité vient uniquement du jeton** (`req.auth.id`, rempli par la garde après vérification), jamais de l'URL ni du corps. À la création d'une commande, le client est celui du jeton, et un `userId` envoyé dans le corps est ignoré.
+  - **La liste `GET /v1/orders`** est filtrée dans la requête SQL elle-même : `WHERE user_id = ?` pour un client, `WHERE courier_id = ?` pour un livreur. La base ne renvoie jamais les commandes des autres, donc il n'y a rien à trier ensuite en JavaScript. Deux index (`orders(user_id, id)` et `orders(courier_id, id)`) gardent la pagination rapide.
+  - **Consulter une commande** : un client voit les siennes, un livreur celles qu'il livre, un admin toutes. Sinon, l'API répond **404**, avec exactement le même message que pour une commande qui n'existe pas.
+  - **Le profil** : son propre profil, ou n'importe lequel pour un admin. Sinon 404, comme pour un profil qui n'existe pas.
+  - **Payer** : seulement sa propre commande. La commande d'un autre donne 404 et rien n'est écrit en base. Ce contrôle passe **avant** la lecture de la clé d'idempotence, et la clé est maintenant liée au client (`user:201|order:51|method:card`). Si Bob rejoue la clé d'Alice, il reçoit 404, pas la réponse du paiement d'Alice.
+  - **Les livreurs** : un livreur n'envoie que sa propre position (403 sinon). Une position se lit par l'admin, par le livreur lui-même, ou par un client dont une commande payée est livrée par ce livreur. Sinon 404.
+- **Pourquoi :**
+  - Si l'identité venait de l'URL ou du corps, il suffirait de changer un nombre pour devenir quelqu'un d'autre : c'est le bulletin de Léa (cas 1 du bloc 2). Le jeton est signé, donc on ne peut pas le modifier (étape 3).
+  - **404 plutôt que 403** : avec 403, l'API dirait « cette commande existe, mais elle n'est pas à toi ». Les id se suivent, donc un attaquant pourrait compter les commandes et savoir lesquelles existent. Avec 404, « pas à toi » et « n'existe pas » donnent la même réponse, et il n'apprend rien. Pour le client honnête, ça ne change rien : il n'a aucune raison de demander la commande d'un autre.
+  - Pour les livreurs, on garde 403 quand on envoie la position d'un autre : la route sert à envoyer *sa* position, et le message dit clairement pourquoi c'est refusé. La lecture, elle, répond 404 comme pour les commandes.
+  - La clé d'idempotence liée au client : sans ça, connaître la clé de quelqu'un suffirait à relire la réponse de son paiement. Le relecteur automatique de sécurité nous l'a fait remarquer.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Lire toutes les commandes puis filtrer en JavaScript : il suffit d'oublier le filtre une fois, et la base ferait tout le travail pour rien.
+  - Des id non devinables (UUID) à la place des contrôles : ça rend l'énumération plus difficile, mais une commande dont l'id a fuité (dans un lien partagé, une capture d'écran) serait lisible par tout le monde. Le contrôle de propriété reste indispensable, l'UUID ne serait qu'un complément.
+  - 403 pour les commandes des autres : voir plus haut.

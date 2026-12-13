@@ -119,4 +119,68 @@ export const steps = {
       await call('GET', '/v1/orders?limit=1', { token: otherKey });
     },
   },
+
+  4: {
+    async run({ call, log, login, db }) {
+      const who = { Alice: await login('alice@miamzy.test'), Bob: await login('bob@miamzy.test') };
+      const short = (r) => (r.status === 200 && r.json?.data
+        ? `200, commandes ${r.json.data.map((o) => `${o.id} (client ${o.userId})`).join(', ')}`
+        : `${r.status} ${r.json?.detail ?? (r.json?.firstName ? `profil ${r.json.id} (${r.json.firstName})` : r.json?.user ? `commande ${r.json.id} (client ${r.json.user.id})` : '')}`.trim());
+      // La commande 1 est à Alice (201), la 2 à Bob (202), la 51 à Alice.
+      const requests = [
+        ['GET', '/v1/orders?limit=3'],
+        ['GET', '/v1/orders/1', 'commande d\'Alice'],
+        ['GET', '/v1/orders/2', 'commande de Bob'],
+        ['GET', '/v1/orders/999999', 'commande qui n\'existe pas'],
+        ['GET', '/v1/users/201', 'profil d\'Alice'],
+        ['GET', '/v1/users/202', 'profil de Bob'],
+        ['GET', '/v1/users/999999', 'profil qui n\'existe pas'],
+      ];
+      const table = [];
+      const details = [];
+      for (const [method, path, label] of requests) {
+        const row = [];
+        for (const [name, token] of Object.entries(who)) {
+          const r = await call(method, path, { token, quiet: true });
+          row.push(`${name} : ${short(r)}`);
+          details.push([name, method, path]);
+        }
+        table.push(`${method} ${path}${label ? ` (${label})` : ''}\n    ${row.join('\n    ')}`);
+      }
+      log('=== Côte à côte : les mêmes requêtes avec le jeton d\'Alice puis celui de Bob ===');
+      log();
+      log(table.join('\n\n'));
+      log();
+      log('=== Payer la commande d\'un autre : Bob essaie de payer la commande 51, qui est à Alice ===');
+      log();
+      const pay = (name, key) => call('POST', '/v1/orders/51/payments', {
+        token: who[name], body: { method: 'card' }, headers: { 'Idempotency-Key': key },
+      });
+      await pay('Bob', 'cle-de-bob-0001');
+      log(`Paiements en base pour la commande 51 : ${db.prepare('SELECT COUNT(*) AS n FROM payments WHERE order_id = 51').get().n}`);
+      log();
+      log('=== Alice paie sa propre commande 51 ===');
+      log();
+      await pay('Alice', 'cle-d-alice-0001');
+      log('=== Bob rejoue la clé d\'Alice : il ne récupère pas la réponse de son paiement ===');
+      log();
+      await pay('Bob', 'cle-d-alice-0001');
+      log(`Paiements en base pour la commande 51 : ${db.prepare('SELECT COUNT(*) AS n FROM payments WHERE order_id = 51').get().n}`);
+      log();
+      log('=== Un livreur et l\'admin ===');
+      log();
+      const lina = await login('lina.livreuse@miamzy.test');
+      const admin = await login('admin@miamzy.test');
+      log(`Lina (livreuse), GET /v1/orders?limit=3 : ${short(await call('GET', '/v1/orders?limit=3', { token: lina, quiet: true }))}`);
+      log(`Lina (livreuse), GET /v1/orders/1 (pas une de ses livraisons) : ${short(await call('GET', '/v1/orders/1', { token: lina, quiet: true }))}`);
+      log(`Lina (livreuse), GET /v1/orders/3 (elle la livre) : ${short(await call('GET', '/v1/orders/3', { token: lina, quiet: true }))}`);
+      log(`Admin, GET /v1/orders/1 : ${short(await call('GET', '/v1/orders/1', { token: admin, quiet: true }))}`);
+      log(`Admin, GET /v1/users/202 : ${short(await call('GET', '/v1/users/202', { token: admin, quiet: true }))}`);
+      log();
+      log('=== Le détail complet des requêtes de Bob sur les ressources d\'Alice ===');
+      log();
+      await call('GET', '/v1/orders/1', { token: who.Bob });
+      await call('GET', '/v1/users/201', { token: who.Bob });
+    },
+  },
 };
