@@ -4,6 +4,28 @@ C'est l'API de Miamzy, l'appli de livraison de repas du cours. On peut y créer 
 
 On l'a faite avec Node.js 24, Express 5 et SQLite (déjà inclus dans Node). Pour la sécurité, on a ajouté deux bibliothèques au bloc 2 : `jsonwebtoken` pour les jetons et `bcryptjs` pour les mots de passe.
 
+## Les versions rendues
+
+Chaque partie du TP est figée par un **tag Git**, et chaque tag a sa **release GitHub**. Une release, c'est le tag, plus une page qui dit ce qui a été rendu et quand. La branche `main` contient toujours la dernière version.
+
+| Partie | Tag et release | Rendue le | Ce qu'elle contient | Réponses aux études de cas |
+|--------|----------------|-----------|---------------------|----------------------------|
+| TP 1 : l'API | [`partie-1`](https://github.com/Az3r1y/TP_Webservice/releases/tag/partie-1) | 10/12 | API étapes 0 à 9, contrat 1.2.0, 9 tests | `REPONSES.md` |
+| Bloc 2 : la sécurité | [`partie-2`](https://github.com/Az3r1y/TP_Webservice/releases/tag/partie-2) | 13/12 | étapes 1 à 12 (bonus compris), contrat 2.0.0, 21 tests | `REPONSES-BLOC2.md` |
+
+**Comment les consulter :**
+- **Pour lire la version rendue d'une partie :** sur GitHub, menu *Releases* (ou *Tags*), puis la partie voulue. La page de la release donne le code exact de ce rendu, et un zip à télécharger.
+- **Pour la lancer sur votre machine :**
+  ```bash
+  git clone https://github.com/Az3r1y/TP_Webservice.git && cd TP_Webservice
+  git checkout partie-1   # le TP 1 tel que rendu (API sans jeton, son README explique comment la lancer)
+  git checkout partie-2   # le bloc 2 tel que rendu (ce README)
+  git checkout main       # la dernière version
+  ```
+- **Pour voir le travail étape par étape :** un commit par étape, dont le message commence par « Étape N » (TP 1) ou « Bloc 2, étape N ». `git log --oneline partie-1..partie-2` liste les commits du bloc 2 seulement. Chaque étape a sa preuve (`preuves/` pour le TP 1, `preuves/bloc2/` pour le bloc 2) et son entrée dans `DECISIONS.md` et `PROMPTS.md`.
+
+Le bloc 2 a été fait sur une branche `partie-2`, puis versé dans `main` sans aucun changement. La branche `partie-2` et le tag `partie-2` désignent donc le même code. Le TP 1 reste intact au tag `partie-1` : les changements du bloc 2 ne l'ont pas modifié.
+
 ## Lancer l'API
 
 ```bash
@@ -87,7 +109,7 @@ node preuves/bloc2/sabotage.js                          # étape 11
 
 Le script démarre lui-même l'API sur une base en mémoire. Il remplace le mot de passe de démo par `••••••••` et coupe les hashs bcrypt dans les captures. Les jetons affichés sont signés avec une clé tirée au hasard pour la capture, perdue à la fin du script.
 
-Les preuves du TP 1 (`preuves/etape*.txt`) ont été faites avec la version du TP 1, sans jeton. Cette version est gardée telle quelle avec le tag `partie-1`.
+Les preuves du TP 1 (`preuves/etape*.txt`) ont été faites avec la version du TP 1, sans jeton. Pour les refaire, il faut revenir à cette version : `git checkout partie-1` (voir « Les versions rendues »).
 
 ## Organisation
 
