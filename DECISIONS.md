@@ -181,3 +181,20 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - `UPDATE users SET ${clé} = ?` construit à partir des clés du corps : même avec une liste blanche à côté, la requête dépendrait de ce que le client envoie. C'est la faille du cas 9 du bloc 2.
   - Refuser tout champ inconnu avec 422 : c'est plus strict, mais ça casse les clients pour rien. On le garderait pour une API interne où on contrôle tous les clients.
   - Une bibliothèque de validation (Joi, zod) : pour 6 routes, les vérifications tiennent en quelques lignes chacune, et on les explique facilement. On la prendrait si le nombre de routes augmentait.
+
+## Étape 8 — Une recherche sans injection
+- **Ce qu'on a décidé :**
+  - `GET /v1/restaurants?q=piz` cherche les restaurants dont le nom contient le texte (sans tenir compte des majuscules), 20 résultats au plus, triés par nom. La route est publique (`publicRoute`) : on regarde la carte avant de créer un compte. Elle reste sous la limite de 100 requêtes par minute et par IP.
+  - **Comment la requête est construite :** une requête préparée, écrite une fois au démarrage, avec un paramètre `?` :
+    `SELECT id, name, city FROM restaurants WHERE name LIKE ? ESCAPE '\' ORDER BY name LIMIT 20`
+    Le texte reçu est passé comme **valeur** du paramètre (`searchRestaurants.all(pattern)`), jamais collé dans le SQL. La base reçoit d'un côté le code SQL, de l'autre la donnée, et ne peut pas confondre les deux.
+  - On échappe aussi `%` et `_`, les jokers de `LIKE`. Sans ça, `?q=%` renverrait tout le catalogue, sans aucune injection.
+  - `q` est obligatoire et fait de 1 à 50 caractères, sinon 400.
+  - **Nous n'utilisons pas d'ORM** : on écrit le SQL nous-mêmes avec `node:sqlite`. Toutes les requêtes du projet sont paramétrées. La preuve liste les seuls `${...}` présents dans du SQL : `SUMMARY` (la liste des colonnes, une constante) et `table` dans le script de seed (les mots `restaurants`, `users` et `orders`, écrits en dur). Aucun ne vient d'une requête HTTP.
+- **Pourquoi :**
+  - `' OR '1'='1` est ici un nom de restaurant comme un autre. La base cherche un nom qui contient exactement ces caractères, n'en trouve pas et renvoie 0 résultat. Même chose pour le `UNION SELECT` qui essaie de lire la table `users`. C'est le cas 7 du bloc 2 (la bibliothèque), corrigé.
+  - Les requêtes sont préparées une fois au démarrage : en plus d'être sûres, elles ne sont pas réanalysées à chaque appel.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Échapper les apostrophes à la main (`q.replace("'", "''")`) : il suffit d'oublier un cas (un autre caractère, un autre encodage) pour retomber dans l'injection. Le paramètre `?` règle tout le problème d'un coup.
+  - Un ORM : il protège pour ses méthodes classiques, mais pas pour le SQL brut qu'on finit toujours par écrire (`sequelize.query`, `knex.raw`, `$queryRawUnsafe`). Le danger vient de la concaténation, pas de l'outil.
+  - Une recherche plein texte (FTS5) : c'est mieux pour chercher dans des descriptions, mais c'est trop pour 20 noms de restaurants.

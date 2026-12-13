@@ -3,7 +3,7 @@ import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
 import {
-  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS, toAccount,
+  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS, publicRoute, toAccount,
 } from './auth.js';
 
 export function createApp({
@@ -134,6 +134,21 @@ export function createApp({
     const page = rows.slice(0, pageSize);
     return { page, nextCursor: rows.length > pageSize ? String(page[page.length - 1].id) : null };
   }
+
+  // Bloc 2, étape 8 : chercher un restaurant par nom. Ouvert sans jeton : on regarde la carte avant de créer un compte.
+  // Le texte reçu n'est JAMAIS collé dans le SQL : il est passé en paramètre (?), la base le traite comme une valeur.
+  // On échappe aussi % et _ (les jokers de LIKE), pour que « 100% » cherche vraiment « 100% ».
+  const searchRestaurants = db.prepare(
+    "SELECT id, name, city FROM restaurants WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 20",
+  );
+  v1.get('/restaurants', publicRoute, (req, res) => {
+    const { q } = req.query;
+    if (typeof q !== 'string' || q.trim().length < 1 || q.length > 50) {
+      throw new ApiError(400, 'Paramètre q obligatoire : le texte à chercher dans le nom, de 1 à 50 caractères. Exemple : ?q=piz');
+    }
+    const pattern = `%${q.trim().replace(/[\\%_]/g, '\\$&')}%`;
+    res.json({ data: searchRestaurants.all(pattern) });
+  });
 
   // 1. Lister ses commandes : un client voit les siennes, un livreur celles qu'il livre.
   v1.get('/orders', allow('client', 'courier'), (req, res) => {

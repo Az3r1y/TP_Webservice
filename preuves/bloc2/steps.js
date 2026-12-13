@@ -306,5 +306,52 @@ export const steps = {
       log(`Statut de la commande 3 en base, inchangé : ${db.prepare('SELECT status FROM orders WHERE id = 3').get().status}`);
     },
   },
+
+  8: {
+    async run({ call, log, db }) {
+      const q = (text) => `/v1/restaurants?q=${encodeURIComponent(text)}`;
+      log(`Le catalogue contient ${db.prepare('SELECT COUNT(*) AS n FROM restaurants').get().n} restaurants.`);
+      log();
+      log('=== Recherche normale : ?q=piz ===');
+      log();
+      await call('GET', q('piz'));
+      log('=== Injection : ?q=\' OR \'1\'=\'1 ===');
+      log();
+      await call('GET', q("' OR '1'='1"));
+      log('=== Injection avec UNION pour lire la table users ===');
+      log();
+      await call('GET', q("' UNION SELECT id, email, role FROM users--"));
+      log('=== Les jokers de LIKE sont traités comme du texte : ?q=% et ?q=_ ===');
+      log();
+      await call('GET', q('%'));
+      await call('GET', q('_'));
+
+      log('=== La ligne de code qui construit la requête (src/app.js) ===');
+      log();
+      const { readFileSync, readdirSync } = await import('node:fs');
+      const app = readFileSync(new URL('../../src/app.js', import.meta.url), 'utf8').split('\n');
+      app.forEach((line, i) => {
+        if (/searchRestaurants = db\.prepare|WHERE name LIKE|const pattern|searchRestaurants\.all/.test(line)) log(`src/app.js:${i + 1}  ${line.trim()}`);
+      });
+      log();
+      log('=== Toutes les requêtes SQL du projet qui contiennent un ${...} ===');
+      log('(On cherche dans src/ chaque prepare(`...`) ou exec(`...`) et on liste ce qui est inséré dans le texte.)');
+      log();
+      const dir = new URL('../../src/', import.meta.url);
+      for (const file of readdirSync(dir).filter((f) => f.endsWith('.js'))) {
+        const src = readFileSync(new URL(file, dir), 'utf8');
+        for (const m of src.matchAll(/(?:prepare|exec)\(\s*`([^`]*)`/g)) {
+          const parts = [...m[1].matchAll(/\$\{([^}]+)\}/g)].map((x) => x[1]);
+          if (parts.length) {
+            const line = src.slice(0, m.index).split('\n').length;
+            log(`src/${file}:${line}  insère : ${parts.join(', ')}`);
+          }
+        }
+      }
+      log();
+      log('SUMMARY est une constante écrite dans le code (la liste des colonnes) et table vaut restaurants, users ou orders,');
+      log('écrits en dur dans src/seed.js. Aucune de ces valeurs ne vient d\'une requête HTTP.');
+    },
+  },
 };
 const serverLogs = [];

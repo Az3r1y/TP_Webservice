@@ -183,3 +183,13 @@ La quantité, le prix et le statut étaient déjà contrôlés depuis le TP 1 et
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Rien dans le code. On a fait attention à l'ordre des routes : `/users/me` doit être déclarée avant `/users/:userId`, sinon « me » serait lu comme un id et donnerait 400.
+
+## Étape 8
+**Ce qu'on a demandé à l'IA :**
+> L'étape 8 du sujet : la recherche de restaurants, et vérifier qu'aucune requête n'est construite en collant du texte reçu.
+
+**Ce qu'elle a bien fait :**
+La requête est paramétrée, et elle a pensé aux jokers `%` et `_` de LIKE, qu'on aurait oubliés. Pour la troisième preuve, elle a écrit un petit scanner qui liste tous les `${...}` présents dans du SQL dans `src/`, plutôt que de nous demander de la croire sur parole.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Sa première injection `UNION` faisait plus de 50 caractères. Elle était refusée en 400 par la limite de longueur, ce qui ne prouvait rien sur l'injection elle-même. On l'a raccourcie pour qu'elle passe la validation et montre bien 0 résultat.
