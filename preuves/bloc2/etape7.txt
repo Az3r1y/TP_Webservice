@@ -1,0 +1,56 @@
+=== 1. Alice modifie son profil en envoyant aussi "role": "admin" ===
+
+>>> PATCH /v1/users/me
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNzAwLCJleHAiOjE3OTcxODE2MDAsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.K16suC_Afa5WgCs4sbf1bM_dVWuAsVRSC3mBM4O-e30
+>>> Content-Type: application/json
+>>> {"firstName":"Alicia","role":"admin","email":"pirate@mail.test","id":1}
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"id":201,"firstName":"Alicia","lastName":"Martin","email":"alice@miamzy.test","phone":"06 00 00 00 00","address":"1 place du Commerce, Nantes","role":"client","memberSince":"2026-01-01T00:00:00.000Z"}
+
+En base : {"id":201,"first_name":"Alicia","email":"alice@miamzy.test","role":"client"}
+
+--- Le même envoi avec seulement "role" ---
+
+>>> PATCH /v1/users/me
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNzAwLCJleHAiOjE3OTcxODE2MDAsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.K16suC_Afa5WgCs4sbf1bM_dVWuAsVRSC3mBM4O-e30
+>>> Content-Type: application/json
+>>> {"role":"admin"}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"Aucun champ modifiable. Champs acceptés : firstName, lastName, phone, address."}
+
+=== 2. Une commande avec une quantité négative ===
+
+>>> POST /v1/restaurants/1/orders
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNzAwLCJleHAiOjE3OTcxODE2MDAsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.K16suC_Afa5WgCs4sbf1bM_dVWuAsVRSC3mBM4O-e30
+>>> Content-Type: application/json
+>>> {"items":[{"dishId":1,"quantity":-3}]}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"La commande contient des erreurs, corrigez les champs listés dans errors.","errors":[{"field":"items[0].quantity","message":"quantity doit être un entier entre 1 et 50."}]}
+
+=== 3. Une commande où Alice envoie son propre prix (le plat 1 coûte 1000 centimes à la carte) ===
+
+>>> POST /v1/restaurants/1/orders
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwNzAwLCJleHAiOjE3OTcxODE2MDAsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.K16suC_Afa5WgCs4sbf1bM_dVWuAsVRSC3mBM4O-e30
+>>> Content-Type: application/json
+>>> {"items":[{"dishId":1,"quantity":2,"unitPriceCents":1}],"totalCents":1,"subtotalCents":1,"discountCents":9999,"status":"paid","userId":202}
+<<< HTTP 201 Created
+<<< content-type: application/json; charset=utf-8
+<<< location: /v1/orders/5001
+<<< {"id":5001,"status":"pending","restaurant":{"id":1,"name":"Kebab Leroy"},"user":{"id":201,"firstName":"Alicia","memberSince":"2026-01-01T00:00:00.000Z"},"items":[{"dishId":1,"name":"Menu du jour","quantity":2,"unitPriceCents":1000}],"totalCents":2000,"createdAt":"2026-12-13T16:51:41.126Z","subtotalCents":2000,"discountCents":0,"promoCode":null}
+
+Total attendu : 2 × 1000 = 2000 centimes. Le statut reste « pending » et le client reste Alice (201).
+
+=== 4. Un statut de commande qui n'existe pas (Lina, sur la commande 3 qu'elle livre) ===
+
+>>> PATCH /v1/orders/3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY291cmllciIsImlhdCI6MTc5NzE4MDcwMSwiZXhwIjoxNzk3MTgxNjAxLCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6IjIwMyJ9.5ewMawz9mG86Wo3i2CNVCTqZFOfR5XmC8zO2eYPSWnA
+>>> Content-Type: application/json
+>>> {"status":"volee"}
+<<< HTTP 422 Unprocessable Entity
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/422","title":"Données refusées","status":422,"detail":"Statut inconnu.","errors":[{"field":"status","message":"status doit valoir l'une de ces valeurs : pending, paid, delivered."}]}
+
+Statut de la commande 3 en base, inchangé : paid

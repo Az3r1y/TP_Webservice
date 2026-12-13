@@ -271,5 +271,40 @@ export const steps = {
       log(`Mots de passe tentés présents dans les journaux : ${leaked.length ? leaked.join(', ') : 'aucun'}`);
     },
   },
+
+  7: {
+    async run({ call, log, login, db }) {
+      const alice = await login('alice@miamzy.test');
+      const lina = await login('lina.livreuse@miamzy.test');
+      const dish = db.prepare('SELECT id, name, price_cents FROM dishes WHERE restaurant_id = 1 LIMIT 1').get();
+
+      log('=== 1. Alice modifie son profil en envoyant aussi "role": "admin" ===');
+      log();
+      await call('PATCH', '/v1/users/me', { token: alice, body: { firstName: 'Alicia', role: 'admin', email: 'pirate@mail.test', id: 1 } });
+      log(`En base : ${JSON.stringify(db.prepare('SELECT id, first_name, email, role FROM users WHERE id = 201').get())}`);
+      log();
+      log('--- Le même envoi avec seulement "role" ---');
+      log();
+      await call('PATCH', '/v1/users/me', { token: alice, body: { role: 'admin' } });
+
+      log('=== 2. Une commande avec une quantité négative ===');
+      log();
+      await call('POST', '/v1/restaurants/1/orders', { token: alice, body: { items: [{ dishId: dish.id, quantity: -3 }] } });
+
+      log(`=== 3. Une commande où Alice envoie son propre prix (le plat ${dish.id} coûte ${dish.price_cents} centimes à la carte) ===`);
+      log();
+      await call('POST', '/v1/restaurants/1/orders', {
+        token: alice,
+        body: { items: [{ dishId: dish.id, quantity: 2, unitPriceCents: 1 }], totalCents: 1, subtotalCents: 1, discountCents: 9999, status: 'paid', userId: 202 },
+      });
+      log(`Total attendu : 2 × ${dish.price_cents} = ${2 * dish.price_cents} centimes. Le statut reste « pending » et le client reste Alice (201).`);
+      log();
+
+      log('=== 4. Un statut de commande qui n\'existe pas (Lina, sur la commande 3 qu\'elle livre) ===');
+      log();
+      await call('PATCH', '/v1/orders/3', { token: lina, body: { status: 'volee' } });
+      log(`Statut de la commande 3 en base, inchangé : ${db.prepare('SELECT status FROM orders WHERE id = 3').get().status}`);
+    },
+  },
 };
 const serverLogs = [];

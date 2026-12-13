@@ -3,7 +3,7 @@ import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
 import {
-  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS,
+  assertEveryRouteGuarded, authRoutes, checkTokenConfig, makeAllow, makeAuthenticator, MAX_TOKEN_TTL_SECONDS, toAccount,
 } from './auth.js';
 
 export function createApp({
@@ -248,6 +248,44 @@ export function createApp({
       throw new ApiError(409, `La commande ${orderId} est « ${order.status} » : seule une commande payée peut être livrée.`);
     }
     res.json(getOrder(orderId, req.auth));
+  });
+
+  // Bloc 2, étape 7 : son propre compte, et sa modification. Déclarées avant /users/:userId, sinon « me » serait lu comme un id.
+  const findAccount = db.prepare('SELECT id, first_name, last_name, email, phone, address, role, created_at FROM users WHERE id = ?');
+  // Requête fixe : les colonnes sont écrites ici, jamais construites à partir de ce que le client envoie.
+  // COALESCE(?, colonne) garde l'ancienne valeur quand le champ n'est pas envoyé.
+  const updateProfile = db.prepare(`
+    UPDATE users SET first_name = COALESCE(?, first_name), last_name = COALESCE(?, last_name),
+                     phone = COALESCE(?, phone), address = COALESCE(?, address)
+    WHERE id = ?`);
+  // Les seuls champs modifiables, et leur longueur maximale. role, email, id, password_hash, created_at : jamais.
+  const EDITABLE = { firstName: 50, lastName: 50, phone: 20, address: 200 };
+
+  v1.get('/users/me', allow(...ANY), (req, res) => {
+    res.json(toAccount(findAccount.get(req.auth.id)));
+  });
+
+  v1.patch('/users/me', allow(...ANY), (req, res) => {
+    const body = req.body;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new ApiError(400, 'Le corps de la requête doit être un objet JSON.');
+    }
+    const errors = [];
+    const values = {};
+    for (const [field, max] of Object.entries(EDITABLE)) {
+      if (body[field] === undefined) continue;
+      const v = body[field];
+      const required = field === 'firstName' || field === 'lastName';
+      if (typeof v !== 'string' || v.length > max || (required && v.trim() === '')) {
+        errors.push({ field, message: `${field} doit être une chaîne${required ? ' non vide' : ''} de ${max} caractères au plus.` });
+      } else values[field] = v.trim();
+    }
+    if (errors.length) throw new ApiError(422, 'Le profil contient des erreurs, corrigez les champs listés dans errors.', { errors });
+    if (Object.keys(values).length === 0) {
+      throw new ApiError(422, `Aucun champ modifiable. Champs acceptés : ${Object.keys(EDITABLE).join(', ')}.`);
+    }
+    updateProfile.run(values.firstName ?? null, values.lastName ?? null, values.phone ?? null, values.address ?? null, req.auth.id);
+    res.json(toAccount(findAccount.get(req.auth.id)));
   });
 
   // 5. Consulter le profil d'un utilisateur

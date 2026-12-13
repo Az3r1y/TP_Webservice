@@ -173,3 +173,13 @@ Elle compte l'essai avant l'attente de bcrypt, pour que des requêtes envoyées 
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Dans sa première version, une connexion réussie depuis une IP qui avait déjà 19 échecs posait quand même le blocage de l'IP au 20e essai, alors que la connexion était bonne. On a corrigé : une réussite retire l'essai du compteur de l'IP et lève le blocage si on repasse sous la limite.
+
+## Étape 7
+**Ce qu'on a demandé à l'IA :**
+> L'étape 7 du sujet, en se servant du contrat du TP 1 pour les champs et les valeurs.
+
+**Ce qu'elle a bien fait :**
+La quantité, le prix et le statut étaient déjà contrôlés depuis le TP 1 et l'étape 5. Elle a ajouté `PATCH /users/me` avec une requête SQL fixe plutôt que construite à partir des clés reçues. La preuve envoie en même temps `role`, `email`, `id`, `totalCents`, `status` et `userId`, puis relit la base pour montrer que rien n'a bougé.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Rien dans le code. On a fait attention à l'ordre des routes : `/users/me` doit être déclarée avant `/users/:userId`, sinon « me » serait lu comme un id et donnerait 400.

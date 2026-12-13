@@ -157,3 +157,27 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Un délai qui double à chaque échec : c'est plus fin, mais plus dur à expliquer et à tester. Le blocage fixe suffit.
   - Un CAPTCHA après 3 échecs : il faudrait un service extérieur et un front, ce qu'on n'a pas.
   - Le compteur dans la base : c'est mieux si on a plusieurs serveurs, mais il faudrait écrire à chaque essai. On garde la mémoire, comme au TP 1, et Redis le jour où on aura plusieurs serveurs.
+
+## Étape 7 — Des champs et des valeurs vérifiés
+- **Ce qu'on a décidé :** pour chaque route d'écriture, une liste blanche des champs lus. Tout le reste est ignoré, et ce qui est sensible est calculé par le serveur.
+
+  | Route | Champs que le client peut envoyer, et valeurs permises | Calculé par le serveur, jamais lu dans la requête |
+  |-------|--------------------------------------------------------|---------------------------------------------------|
+  | `POST /auth/register` | `email` (format e-mail, 254 max), `password` (10 caractères à 72 octets), `firstName` et `lastName` (non vides, 50 max), `phone` (20 max), `address` (200 max) | `id`, `role` (toujours `client`), `password_hash`, `created_at` |
+  | `PATCH /users/me` | `firstName`, `lastName` (non vides, 50 max), `phone` (20 max), `address` (200 max). Au moins un champ, sinon 422 | `id` (celui du jeton), `role`, `email`, `password_hash`, `created_at` |
+  | `POST /restaurants/{id}/orders` | `items` (1 plat au moins), `dishId` (entier positif, à la carte de CE restaurant), `quantity` (entier de 1 à 50), `promoCode` (optionnel, un code actif) | `userId` (celui du jeton), `unitPriceCents` (prix de la carte), `subtotalCents`, `discountCents`, `totalCents`, `status` (`pending`), `courier_id`, `created_at` |
+  | `POST /orders/{id}/payments` | `method` (seulement `card`), en-tête `Idempotency-Key` (8 à 100 caractères) | `amountCents` (le total de la commande en base), `status` |
+  | `PATCH /orders/{id}` (livreur) | `status` : une valeur parmi `pending`, `paid`, `delivered` (422 sinon). Un livreur ne peut demander que `delivered` | l'heure, le livreur (celui du jeton) |
+  | `PUT /couriers/{id}/location` | `lat` (nombre de -90 à 90), `lng` (nombre de -180 à 180) | `updated_at`, le livreur (celui du jeton) |
+
+  - On ne lit que les champs prévus, avec une déstructuration ou une boucle sur la liste. Rien n'est recopié en bloc depuis `req.body`.
+  - La modification du profil utilise une requête SQL fixe (`COALESCE(?, colonne)`). Le nom des colonnes n'est jamais construit à partir des clés envoyées par le client.
+  - Un champ inconnu est **ignoré**. Une valeur invalide pour un champ connu donne **422** avec la liste des champs à corriger. Une requête dont aucun champ n'est modifiable (par exemple `{"role":"admin"}` seul) donne 422 avec la liste des champs acceptés.
+- **Pourquoi :**
+  - C'est le tarif « agent » à 0 € du cas 6 du bloc 2. Une liste déroulante dans l'appli n'empêche personne d'envoyer autre chose avec curl. Le prix, le statut et le propriétaire ne viennent donc jamais du client : ce qu'il ne peut pas envoyer, il ne peut pas le falsifier.
+  - Ignorer les champs inconnus plutôt que refuser toute la requête : une appli un peu plus récente qui envoie un champ en plus ne casse pas (c'est la logique des ajouts non cassants du TP 1, étape 7). Ce qui compte, c'est que le champ n'ait aucun effet. La preuve montre que `role`, `email`, `id`, `totalCents`, `status` et `userId` envoyés n'ont rien changé en base.
+  - L'e-mail ne se modifie pas par cette route : c'est l'identifiant de connexion, et le changer demanderait de confirmer la nouvelle adresse. C'est hors du TP.
+- **Ce qu'on a écarté, et pourquoi :**
+  - `UPDATE users SET ${clé} = ?` construit à partir des clés du corps : même avec une liste blanche à côté, la requête dépendrait de ce que le client envoie. C'est la faille du cas 9 du bloc 2.
+  - Refuser tout champ inconnu avec 422 : c'est plus strict, mais ça casse les clients pour rien. On le garderait pour une API interne où on contrôle tous les clients.
+  - Une bibliothèque de validation (Joi, zod) : pour 6 routes, les vérifications tiennent en quelques lignes chacune, et on les explique facilement. On la prendrait si le nombre de routes augmentait.
