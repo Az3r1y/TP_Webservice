@@ -53,7 +53,7 @@ Dans `preuves/etape8_tests_rouges_sabotage.txt`, on a cassé les protections une
 
 ```
 REPONSES.md             nos réponses aux 10 études de cas (partie 1)
-REPONSES_BLOC2.md       nos réponses aux 9 études de cas sécurité (bloc 2)
+REPONSES-BLOC2.md       nos réponses aux 9 études de cas sécurité (bloc 2)
 openapi.yaml            le contrat, écrit avant le code
 DECISIONS.md            ce qu'on a décidé à chaque étape
 PROMPTS.md              comment on a utilisé l'IA
