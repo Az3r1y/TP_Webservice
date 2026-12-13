@@ -193,3 +193,15 @@ La requête est paramétrée, et elle a pensé aux jokers `%` et `_` de LIKE, qu
 
 **Ce qu'on a dû corriger, et pourquoi :**
 Sa première injection `UNION` faisait plus de 50 caractères. Elle était refusée en 400 par la limite de longueur, ce qui ne prouvait rien sur l'injection elle-même. On l'a raccourcie pour qu'elle passe la validation et montre bien 0 résultat.
+
+## Étape 9
+**Ce qu'on a demandé à l'IA :**
+> L'étape 9 du sujet : aucun secret dans le code, fichier d'exemple, historique vérifié.
+
+**Ce qu'elle a bien fait :**
+Depuis l'étape 1, les secrets étaient dans `.env` et `.env` était dans le `.gitignore`. Pour la preuve, elle a cherché les vraies valeurs dans tout l'historique sans les afficher, et elle a lancé gitleaks. Elle a regardé une par une les 34 alertes de gitleaks avant de les classer en faux positifs, et elle a écrit les exceptions avec leur raison dans `.gitleaks.toml`.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Dans la première capture, deux sections étaient vides. Le fichier `.env.example` n'était pas encore commité, et gitleaks écrit son résultat sur la sortie d'erreur, que le script ne lisait pas. On a corrigé le script et refait la capture après le commit.
+
+On a aussi ajouté un contrôle qu'on n'avait pas : une clé de 32 caractères tous identiques passait le test de longueur. Elle est maintenant refusée.

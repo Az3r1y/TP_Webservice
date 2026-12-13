@@ -15,6 +15,11 @@ export function checkTokenConfig({ jwtSecret, tokenTtlSeconds }) {
   if (typeof jwtSecret !== 'string' || jwtSecret.length < 32) {
     throw new Error('JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example.');
   }
+  // Une clé de 32 caractères tirée au hasard en contient au moins une quinzaine de différents.
+  // « aaaa…a » ou « changeme » répété font 32 caractères, mais ne sont pas aléatoires.
+  if (new Set(jwtSecret).size < 10) {
+    throw new Error('JWT_SECRET trop répétitif : utilisez une clé aléatoire (npm run init-env ou la commande de .env.example).');
+  }
   if (!Number.isInteger(tokenTtlSeconds) || tokenTtlSeconds < 1 || tokenTtlSeconds > MAX_TOKEN_TTL_SECONDS) {
     throw new Error(`La durée de vie du jeton doit être un entier entre 1 et ${MAX_TOKEN_TTL_SECONDS} secondes.`);
   }

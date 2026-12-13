@@ -198,3 +198,28 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Échapper les apostrophes à la main (`q.replace("'", "''")`) : il suffit d'oublier un cas (un autre caractère, un autre encodage) pour retomber dans l'injection. Le paramètre `?` règle tout le problème d'un coup.
   - Un ORM : il protège pour ses méthodes classiques, mais pas pour le SQL brut qu'on finit toujours par écrire (`sequelize.query`, `knex.raw`, `$queryRawUnsafe`). Le danger vient de la concaténation, pas de l'outil.
   - Une recherche plein texte (FTS5) : c'est mieux pour chercher dans des descriptions, mais c'est trop pour 20 noms de restaurants.
+
+## Étape 9 — Aucun secret dans le code
+- **Ce qu'on a décidé :**
+  - **Nos secrets :**
+
+    | Secret | À quoi il sert | Où il vit |
+    |--------|----------------|-----------|
+    | `JWT_SECRET` | Signer et vérifier les jetons. Celui qui l'a peut fabriquer un jeton admin. | `.env` (ignoré par Git), lu par `src/server.js` |
+    | `DEMO_PASSWORD` | Le mot de passe des 5 comptes de démo | `.env`, lu par `src/seed.js` |
+    | Le mot de passe de la base | **Il n'existe pas** : SQLite est un fichier, sans serveur ni compte. Le fichier `miamzy.db` est protégé par les droits du système, et il est ignoré par Git (`*.db`). | Si on passait à PostgreSQL, ce serait un `DATABASE_URL` dans `.env`, rangé de la même façon. |
+
+    Ce ne sont **pas** des secrets : `DB_PATH`, `PORT` et `JWT_TTL_SECONDS` (de la configuration), les clés d'idempotence d'exemple (le client les envoie en clair), les jetons affichés dans les preuves (signés avec une clé jetable, expirés), et le mot de passe `mot-de-passe-de-test` des tests automatiques (base en mémoire, effacée à la fin de chaque test).
+  - **Où ils vivent :** dans `.env`, à la racine du projet. Ce fichier est ignoré par Git (`.env` et `.env.*`, sauf `.env.example`). `.env.example` est commité, avec les noms des variables, sans aucune valeur, et la commande pour générer une clé. Node lit `.env` tout seul (`node --env-file-if-exists=.env` dans les scripts npm), sans bibliothèque.
+  - **Un nouveau membre du groupe** lance `npm run init-env`. Le script crée son `.env` avec une clé de 64 caractères et un mot de passe de démo tirés au hasard (`crypto.randomBytes`). Il ne remplace jamais un `.env` existant. En local, chacun a ses propres valeurs : il n'y a rien à se transmettre. Pour un serveur partagé (la prod), la clé serait rangée dans le gestionnaire de secrets de l'hébergeur ou dans un gestionnaire de mots de passe d'équipe. Elle ne passe jamais par Git, Discord ou un e-mail.
+  - **L'API refuse de démarrer** si `JWT_SECRET` manque, fait moins de 32 caractères, ou contient moins de 10 caractères différents (`aaaa…a` est refusé).
+  - **L'historique a été vérifié :** les vraies valeurs de `.env` ont été cherchées dans tous les commits de toutes les branches (0 fois), et gitleaks a parcouru tout l'historique. Il trouvait 34 alertes, qu'on a regardées une par une. Ce sont des clés d'idempotence d'exemple (des UUID publics) et des jetons des preuves. Les deux exceptions sont écrites et expliquées dans `.gitleaks.toml`, donc n'importe qui peut relancer `gitleaks git .` et vérifier. Aucune valeur de `.env` n'a jamais été commitée, donc il n'y a rien eu à changer.
+- **Pourquoi :**
+  - Un dépôt public est copié et parcouru par des robots en quelques minutes. Une clé qui est dans l'historique est compromise, même si on la retire au commit suivant (cas 8 du bloc 2). Si `JWT_SECRET` fuyait, n'importe qui pourrait se fabriquer un jeton admin valide.
+  - Le contrôle au démarrage évite qu'un oubli (un `.env` mal copié, une variable vide) fasse tourner l'API avec une clé vide ou devinable.
+  - Avec `init-env`, chacun a une clé différente, et on ne se transmet jamais de secret entre nous.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Une valeur par défaut dans le code (`process.env.JWT_SECRET || 'dev-secret'`) : c'est la clé qui finit en production le jour où la variable manque. On préfère que l'API ne démarre pas.
+  - La bibliothèque `dotenv` : Node 24 lit `.env` tout seul avec `--env-file`.
+  - Commiter un `.env` « de développement » avec de fausses valeurs : on finit toujours par y mettre une vraie valeur. Seul l'exemple sans valeurs est commité.
+  - Ignorer les alertes de gitleaks sans rien dire : chaque exception est écrite dans `.gitleaks.toml` avec sa raison.

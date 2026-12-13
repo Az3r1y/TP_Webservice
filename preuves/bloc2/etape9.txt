@@ -1,0 +1,55 @@
+=== 1. Le fichier de secrets est ignoré par Git, le fichier d'exemple est suivi ===
+
+$ git check-ignore -v .env
+.gitignore:4:.env	.env
+$ git ls-files | grep env
+.env.example
+src/initEnv.js
+
+=== 2. Le fichier d'exemple, sans aucune valeur ===
+
+# Copiez ce fichier en .env (ou lancez `npm run init-env`, qui le fait avec des valeurs aléatoires).
+# .env est ignoré par Git : il ne doit jamais être commité.
+
+# Clé de signature des jetons (HS256). Au moins 32 caractères aléatoires.
+# Pour en générer une : node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+JWT_SECRET=
+
+# Mot de passe des 5 comptes de démo créés par `npm run seed`.
+DEMO_PASSWORD=
+
+# Optionnel : durée de vie des jetons en secondes (900 par défaut, jamais plus).
+# JWT_TTL_SECONDS=900
+
+=== 3. Les vraies valeurs de .env cherchées dans TOUT l'historique Git (tous les commits, toutes les branches) ===
+(Les valeurs ne sont pas affichées : on compte seulement combien de fois elles apparaissent.)
+
+JWT_SECRET : 64 caractères dans .env, trouvé 0 fois dans les 26 commits.
+DEMO_PASSWORD : 16 caractères dans .env, trouvé 0 fois dans les 26 commits.
+
+=== 4. gitleaks sur tout l'historique Git (règles par défaut + .gitleaks.toml) ===
+
+$ gitleaks git . --no-banner --redact
+26 commits scanned.
+scanned ~357408 bytes (357.41 KB) in 70.4ms
+no leaks found
+
+=== 5. Dans le code, la clé et le mot de passe ne viennent que de l'environnement ===
+
+src/auth.js:16:    throw new Error('JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example.');
+src/auth.js:21:    throw new Error('JWT_SECRET trop répétitif : utilisez une clé aléatoire (npm run init-env ou la commande de .env.example).');
+src/db.js:111:// Les comptes de démo, avec des e-mails connus. Leur mot de passe vient de DEMO_PASSWORD, jamais du code.
+src/db.js:121:  if (!demoPassword) throw new Error('DEMO_PASSWORD manquant : il faut un mot de passe pour les comptes de démo.');
+src/initEnv.js:11:  JWT_SECRET: randomBytes(48).toString('base64url'), // 64 caractères aléatoires
+src/initEnv.js:12:  DEMO_PASSWORD: randomBytes(12).toString('base64url'),
+src/initEnv.js:17:console.log('Le mot de passe des comptes de démo est la valeur de DEMO_PASSWORD dans .env.');
+src/seed.js:8:seed(db, { demoPassword: process.env.DEMO_PASSWORD });
+src/seed.js:11:console.log('Comptes de démo (mot de passe : la valeur de DEMO_PASSWORD) :');
+src/server.js:7:  jwtSecret: process.env.JWT_SECRET,
+
+=== 6. L'API refuse de démarrer avec une clé absente, trop courte ou pas aléatoire ===
+
+sans clé : refusé, « JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example. »
+clé de 12 caractères : refusé, « JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example. »
+32 fois la lettre a : refusé, « JWT_SECRET trop répétitif : utilisez une clé aléatoire (npm run init-env ou la commande de .env.example). »
+clé de .env (64 caractères, 42 caractères différents) : acceptée

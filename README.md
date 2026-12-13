@@ -7,8 +7,9 @@ On l'a faite avec Node.js 24, Express 5 et SQLite. SQLite est déjà inclus dans
 ## Lancer l'API
 
 ```bash
-npm install        # installe Express, notre seule dépendance
-npm run seed       # crée miamzy.db avec 20 restaurants, 200 utilisateurs et 5 000 commandes
+npm install        # installe Express, jsonwebtoken et bcryptjs
+npm run init-env   # crée .env avec une clé de signature et un mot de passe de démo aléatoires
+npm run seed       # crée miamzy.db : 20 restaurants, 200 clients, 5 000 commandes et 5 comptes de démo
 npm start          # l'API tourne sur http://localhost:3000/v1
 ```
 

@@ -1,0 +1,20 @@
+# Configuration de gitleaks pour ce dépôt : les règles par défaut, plus deux exceptions justifiées.
+# Lancer : gitleaks git . (tout l'historique) ou gitleaks dir . (les fichiers actuels)
+title = "Miamzy"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Clés d'idempotence d'exemple (UUID) dans le README et les preuves du TP 1. Ce ne sont pas des secrets : le client en tire une au hasard par paiement et l'envoie en clair dans l'en-tête Idempotency-Key."
+regexTarget = "line"
+regexes = [
+  '''Idempotency-Key: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''',
+  '''"key": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''',
+  '''const key = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';''',
+]
+
+[[allowlists]]
+description = "Jetons affichés dans les preuves du bloc 2. Ils sont signés avec une clé tirée au hasard par preuves/bloc2/capture.js, jamais écrite nulle part et perdue à la fin du script, pour une base en mémoire. Ils ont expiré 15 minutes après la capture, et certains sont volontairement faux (étape 3)."
+targetRules = ["jwt"]
+paths = ['''^preuves/bloc2/etape\d+\.txt$''']

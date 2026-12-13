@@ -353,5 +353,63 @@ export const steps = {
       log('écrits en dur dans src/seed.js. Aucune de ces valeurs ne vient d\'une requête HTTP.');
     },
   },
+
+  9: {
+    async run({ log }) {
+      const { spawnSync } = await import('node:child_process');
+      const { readFileSync } = await import('node:fs');
+      // spawnSync avec une liste d'arguments : pas de shell, rien n'est interprété. On garde les deux sorties
+      // (gitleaks écrit son résultat sur la sortie d'erreur).
+      const run = (cmd, args) => {
+        const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        return r.error ? `${cmd} introuvable sur cette machine` : `${r.stdout}${r.stderr}`;
+      };
+      log('=== 1. Le fichier de secrets est ignoré par Git, le fichier d\'exemple est suivi ===');
+      log();
+      log(`$ git check-ignore -v .env\n${run('git', ['check-ignore', '-v', '.env']).trim()}`);
+      log(`$ git ls-files | grep env\n${run('git', ['ls-files']).split('\n').filter((f) => /env/i.test(f)).join('\n')}`);
+      log();
+      log('=== 2. Le fichier d\'exemple, sans aucune valeur ===');
+      log();
+      log(readFileSync('.env.example', 'utf8').trim());
+      log();
+      log('=== 3. Les vraies valeurs de .env cherchées dans TOUT l\'historique Git (tous les commits, toutes les branches) ===');
+      log('(Les valeurs ne sont pas affichées : on compte seulement combien de fois elles apparaissent.)');
+      log();
+      const history = run('git', ['log', '--all', '-p', '--no-color']);
+      const commits = run('git', ['rev-list', '--all', '--count']).trim();
+      for (const name of ['JWT_SECRET', 'DEMO_PASSWORD']) {
+        const value = process.env[name];
+        log(`${name} : ${value.length} caractères dans .env, trouvé ${history.split(value).length - 1} fois dans les ${commits} commits.`);
+      }
+      log();
+      log('=== 4. gitleaks sur tout l\'historique Git (règles par défaut + .gitleaks.toml) ===');
+      log();
+      log(`$ gitleaks git . --no-banner --redact\n${run('gitleaks', ['git', '.', '--no-banner', '--redact', '--no-color']).trim().replace(/^\S+ (INF|WRN) /gm, '')}`);
+      log();
+      log('=== 5. Dans le code, la clé et le mot de passe ne viennent que de l\'environnement ===');
+      log();
+      log(run('git', ['grep', '-n', '-E', 'JWT_SECRET|DEMO_PASSWORD', '--', 'src/']).trim());
+      log();
+      log('=== 6. L\'API refuse de démarrer avec une clé absente, trop courte ou pas aléatoire ===');
+      log();
+      const { createApp } = await import('../../src/app.js');
+      const { openDb } = await import('../../src/db.js');
+      for (const [label, jwtSecret] of [
+        ['sans clé', undefined],
+        ['clé de 12 caractères', 'monsecret123'],
+        ['32 fois la lettre a', 'a'.repeat(32)],
+      ]) {
+        try {
+          createApp({ db: openDb(':memory:'), jwtSecret, bcryptCost: 4 });
+          log(`${label} : l'API démarre (PROBLÈME)`);
+        } catch (err) {
+          log(`${label} : refusé, « ${err.message} »`);
+        }
+      }
+      const real = process.env.JWT_SECRET;
+      log(`clé de .env (${real.length} caractères, ${new Set(real).size} caractères différents) : acceptée`);
+    },
+  },
 };
 const serverLogs = [];

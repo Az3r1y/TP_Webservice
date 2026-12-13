@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test",
     "start": "node --env-file-if-exists=.env src/server.js",
-    "seed": "node --env-file-if-exists=.env src/seed.js"
+    "seed": "node --env-file-if-exists=.env src/seed.js",
+    "init-env": "node src/initEnv.js"
   },
   "keywords": [],
   "author": "",
