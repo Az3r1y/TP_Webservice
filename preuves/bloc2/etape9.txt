@@ -24,22 +24,22 @@ DEMO_PASSWORD=
 === 3. Les vraies valeurs de .env cherchées dans TOUT l'historique Git (tous les commits, toutes les branches) ===
 (Les valeurs ne sont pas affichées : on compte seulement combien de fois elles apparaissent.)
 
-JWT_SECRET : 64 caractères dans .env, trouvé 0 fois dans les 26 commits.
-DEMO_PASSWORD : 16 caractères dans .env, trouvé 0 fois dans les 26 commits.
+JWT_SECRET : 64 caractères dans .env, trouvé 0 fois dans les 31 commits.
+DEMO_PASSWORD : 16 caractères dans .env, trouvé 0 fois dans les 31 commits.
 
 === 4. gitleaks sur tout l'historique Git (règles par défaut + .gitleaks.toml) ===
 
 $ gitleaks git . --no-banner --redact
-26 commits scanned.
-scanned ~357408 bytes (357.41 KB) in 70.4ms
+31 commits scanned.
+scanned ~467125 bytes (467.12 KB) in 88.3ms
 no leaks found
 
 === 5. Dans le code, la clé et le mot de passe ne viennent que de l'environnement ===
 
 src/auth.js:16:    throw new Error('JWT_SECRET manquant ou trop court (32 caractères au moins). Voir .env.example.');
 src/auth.js:21:    throw new Error('JWT_SECRET trop répétitif : utilisez une clé aléatoire (npm run init-env ou la commande de .env.example).');
-src/db.js:111:// Les comptes de démo, avec des e-mails connus. Leur mot de passe vient de DEMO_PASSWORD, jamais du code.
-src/db.js:121:  if (!demoPassword) throw new Error('DEMO_PASSWORD manquant : il faut un mot de passe pour les comptes de démo.');
+src/db.js:132:// Les comptes de démo, avec des e-mails connus. Leur mot de passe vient de DEMO_PASSWORD, jamais du code.
+src/db.js:142:  if (!demoPassword) throw new Error('DEMO_PASSWORD manquant : il faut un mot de passe pour les comptes de démo.');
 src/initEnv.js:11:  JWT_SECRET: randomBytes(48).toString('base64url'), // 64 caractères aléatoires
 src/initEnv.js:12:  DEMO_PASSWORD: randomBytes(12).toString('base64url'),
 src/initEnv.js:17:console.log('Le mot de passe des comptes de démo est la valeur de DEMO_PASSWORD dans .env.');

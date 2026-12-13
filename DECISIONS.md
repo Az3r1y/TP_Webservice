@@ -27,23 +27,24 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Trois rôles dans la colonne `users.role` : `client`, `courier` (livreur) et `admin`. La base refuse toute autre valeur (`CHECK`). Un livreur est maintenant un utilisateur avec le rôle `courier`, il n'y a plus de table `couriers` à part. Une commande a une colonne `courier_id` : le livreur qui la livre. À côté des rôles, il y a un quatrième type de jeton, le partenaire (étape 10). Ce n'est pas un compte, juste un accès limité.
   - Le tableau des droits, écrit avant de coder. « Les siennes » veut dire que la règle compare l'identité du jeton au propriétaire de la ligne en base.
 
-    | Action | Client | Livreur | Admin | Partenaire | Sans jeton |
-    |--------|--------|---------|-------|------------|------------|
-    | S'inscrire, se connecter | oui | oui | oui | non | oui |
-    | Chercher un restaurant par nom | oui | oui | oui | non | oui |
-    | Créer une commande | oui | non | non | non | non |
-    | Payer une commande | les siennes | non | non | non | non |
-    | Lister « mes commandes » (`GET /orders`) | les siennes | celles qu'il livre | non (il a sa route) | non | non |
-    | Consulter une commande | les siennes | celles qu'il livre | toutes | non | non |
-    | Marquer une commande « livrée » | non | celles qu'il livre | non | non | non |
-    | Lister toutes les commandes (`GET /admin/orders`) | non | non | oui | non | non |
-    | Lire les commandes d'un restaurant | non | non | oui | son restaurant seulement | non |
-    | Voir un profil | le sien | le sien | tous | non | non |
-    | Modifier son profil | oui | oui | oui | non | non |
-    | Envoyer sa position | non | la sienne | non | non | non |
-    | Lire la position d'un livreur | celui de sa commande en cours | la sienne | toutes | non | non |
-    | Créer ou révoquer un jeton partenaire | non | non | oui | non | non |
-    | Créer un administrateur | personne via l'API | | | | |
+    | Action | Client | Livreur | Admin | Partenaire | Appli autorisée (étape 12) | Sans jeton |
+    |--------|--------|---------|-------|------------|----------------------------|------------|
+    | S'inscrire, se connecter | oui | oui | oui | non | non | oui |
+    | Chercher un restaurant par nom | oui | oui | oui | non | non | oui |
+    | Créer une commande | oui | non | non | non | non | non |
+    | Payer une commande | les siennes | non | non | non | non | non |
+    | Lister « mes commandes » (`GET /orders`) | les siennes | celles qu'il livre | non (il a sa route) | non | celles du client qui l'a autorisée | non |
+    | Consulter une commande | les siennes | celles qu'il livre | toutes | non | non | non |
+    | Marquer une commande « livrée » | non | celles qu'il livre | non | non | non | non |
+    | Lister toutes les commandes (`GET /admin/orders`) | non | non | oui | non | non | non |
+    | Lire les commandes d'un restaurant | non | non | oui | son restaurant seulement | non | non |
+    | Voir un profil | le sien | le sien | tous | non | non | non |
+    | Modifier son profil | oui | oui | oui | non | non | non |
+    | Envoyer sa position | non | la sienne | non | non | non | non |
+    | Lire la position d'un livreur | celui de sa commande en cours | la sienne | toutes | non | non | non |
+    | Créer ou révoquer un jeton partenaire | non | non | oui | non | non | non |
+    | Autoriser une appli, puis lui retirer l'accès (étape 12) | les siennes | non | non | non | non | voir l'écran seulement |
+    | Créer un administrateur | personne via l'API | | | | | |
 
   - `POST /v1/auth/register` crée toujours un client. Le rôle est écrit en dur dans la requête SQL (`VALUES (…, 'client')`) et on ne lit que les champs `email`, `password`, `firstName`, `lastName`, `phone` et `address`. Si on envoie `"role": "admin"` ou un `id`, c'est ignoré. Un e-mail déjà pris donne 409, et des champs invalides donnent 422 avec la liste des erreurs.
   - Les mots de passe sont hachés avec **bcrypt, coût 12**. Le mot de passe doit faire entre 10 caractères et 72 octets.
@@ -83,7 +84,7 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
 
 ## Étape 3 — Un jeton qu'on ne peut pas modifier
 - **Ce qu'on a décidé :**
-  - **Notre code vérifie le jeton, il ne fait pas que le lire.** La ligne est `src/auth.js:46` :
+  - **Notre code vérifie le jeton, il ne fait pas que le lire.** La ligne est `src/auth.js:63` :
     `claims = jwt.verify(token, jwtSecret, { algorithms: [ALGORITHM], issuer: ISSUER, audience: AUDIENCE });`
     Dans tout le projet, il n'y a aucun `jwt.decode` ni aucun `atob`/`Buffer.from` sur un jeton côté API. Les seuls décodages sont dans le script de preuves, pour afficher le contenu.
   - **Un jeton sans signature** (`"alg": "none"`) est refusé : 401 « Jeton invalide. ». Comme on impose `algorithms: ['HS256']`, la bibliothèque refuse tout autre algorithme, `none` compris.
@@ -272,18 +273,25 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Supertest : `fetch` est inclus dans Node et suffit pour appeler une API qui tourne sur un port au hasard.
 
 ## Le contrat OpenAPI du bloc 2
-- **Ce qu'on a décidé :** `openapi.yaml` passe en **2.0.0**. Il décrit maintenant le schéma `bearerAuth` (JWT), qui s'applique à toutes les routes par défaut. Seules l'inscription, la connexion et la recherche ont `security: []`. Il ajoute les réponses 401 et 403 et les 7 nouvelles routes (connexion, inscription, mon compte, recherche, livraison, liste admin, commandes d'un restaurant, partenaires). Il retire `userId` de la création de commande.
+- **Ce qu'on a décidé :** `openapi.yaml` passe en **2.0.0**. Il décrit maintenant le schéma `bearerAuth` (JWT), qui s'applique à toutes les routes par défaut. Seules l'inscription, la connexion et la recherche ont `security: []`. Il ajoute les réponses 401 et 403 et les nouvelles routes (connexion, inscription, mon compte, recherche, livraison, liste admin, commandes d'un restaurant, partenaires). Il retire `userId` de la création de commande.
 - **Pourquoi :** le bloc 2 casse le contrat : le jeton devient obligatoire, et `userId` n'est plus lu à la création de commande. D'où la version majeure. On garde pourtant le chemin `/v1` : aucune appli extérieure n'utilisait encore l'API, donc personne n'est à faire migrer. Avec des clients en production, on aurait ouvert `/v2` à côté de `/v1`, comme au TP 1.
 - **Ce qu'on a écarté, et pourquoi :** ouvrir `/v2` et garder un `/v1` sans jeton. Ce serait garder exactement les failles que le bloc 2 corrige.
 
 ## Étape 12 (bonus) — L'écran de consentement
 - **Ce qu'on a décidé :**
+  - **Quelles pages, quelles redirections :** deux pages, et pas de redirection.
+    - `GET /v1/consent?app=nutriapp` : l'écran.
+    - `POST /v1/consent` : la réponse, « accès refusé » ou « accès autorisé » avec le jeton.
+
+    Dans un vrai OAuth, il y aurait une redirection : NutriApp enverrait le client sur l'écran, puis Miamzy le renverrait vers l'adresse de retour déclarée par NutriApp, avec un code (voir « écarté »). Nous affichons le jeton au lieu de rediriger.
   - **L'écran :** `GET /v1/consent?app=nutriapp` renvoie une page HTML : « Cette application souhaite lire vos commandes », ce que l'appli pourra et ne pourra pas faire, un champ e-mail, un champ mot de passe, et les boutons **Refuser** / **Autoriser**. Le client tape son mot de passe chez Miamzy, jamais chez NutriApp : l'appli ne le voit pas.
   - **Refuser** ne demande rien et ne crée rien (0 autorisation en base dans la preuve).
   - **Autoriser :**
     - On vérifie l'e-mail et le mot de passe avec **la même fonction que la connexion** (`checkCredentials`), donc avec le même blocage après 5 échecs et les mêmes journaux sans mot de passe.
     - Seul un compte client peut autoriser.
     - On crée une ligne dans `app_grants` (le client, l'appli, le scope `orders:read`) et un jeton `"typ": "grant"`, `"sub": "grant:1"`, `"scope": "orders:read"`.
+  - **Les preuves :** `etape12.txt` donne tous les appels. Trois captures d'écran montrent le parcours : l'écran rempli (`etape12_1_ecran.png`), la page « accès autorisé » avec le jeton (`etape12_2_autorise.png`), puis le jeton accepté, l'accès retiré par Alice et le jeton refusé (`etape12_3_revocation.png`). Les captures ont été faites sur un clone neuf du dépôt, avec un mot de passe de démo jetable.
+  - **Les tests :** un 12e test de sécurité couvre l'écran de consentement, et 2 sabotages de plus le vérifient. `npm test` lance donc 21 tests, et `sabotage.js` casse 14 protections (les chiffres de l'étape 11 datent d'avant ce bonus).
   - **Ce que permet ce jeton :** la garde lui donne le rôle `app`, avec l'id du client. Seule `GET /v1/orders` accepte ce rôle, et elle renvoie les commandes de ce client. Toutes les autres routes répondent 403 : le profil, une commande seule, payer, commander.
   - **Retirer l'accès :** `GET /v1/users/me/apps` liste les applis autorisées, `DELETE /v1/users/me/apps/{id}` en retire une. Comme pour les partenaires, la garde relit l'autorisation en base à chaque requête : le jeton est refusé (401) dès la requête suivante. Bob ne peut pas retirer l'autorisation d'Alice : il reçoit 404.
   - **La page elle-même est protégée :**

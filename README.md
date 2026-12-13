@@ -59,7 +59,7 @@ curl -X POST http://localhost:3000/v1/auth/login -H "Content-Type: application/j
   -d '{"email": "alice@miamzy.test", "password": "<DEMO_PASSWORD>"}'
 TOKEN=<accessToken reçu>
 
-curl http://localhost:3000/v1/restaurants?q=piz                       # public, sans jeton
+curl 'http://localhost:3000/v1/restaurants?q=piz'                     # public, sans jeton (guillemets : zsh refuse le ? seul)
 curl http://localhost:3000/v1/orders -H "Authorization: Bearer $TOKEN"  # mes commandes
 curl -X POST http://localhost:3000/v1/restaurants/1/orders -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"items": [{"dishId": 1, "quantity": 2}], "promoCode": "BIENVENUE10"}'
@@ -100,7 +100,7 @@ Une seule commande lance les 21 tests : les 9 du TP 1 (`test/api.test.js`) et le
 
 ## Les preuves
 
-Celles du bloc 2 sont dans `preuves/bloc2/`, une par étape (`etape1.txt` à `etape10.txt`, `etape11_tests.txt`, `etape11_sabotage.txt` et `etape12.txt`). Pour les refaire :
+Celles du bloc 2 sont dans `preuves/bloc2/`, une par étape (`etape1.txt` à `etape10.txt`, `etape11_tests.txt`, `etape11_sabotage.txt`, et pour l'étape 12 `etape12.txt` plus trois captures d'écran du parcours : `etape12_1_ecran.png`, `etape12_2_autorise.png`, `etape12_3_revocation.png`). Pour les refaire :
 
 ```bash
 node --env-file=.env preuves/bloc2/capture.js <étape>   # étapes 1 à 10, et 12

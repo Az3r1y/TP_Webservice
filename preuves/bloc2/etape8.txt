@@ -35,17 +35,18 @@ Le catalogue contient 20 restaurants.
 
 === La ligne de code qui construit la requête (src/app.js) ===
 
-src/app.js:141  const searchRestaurants = db.prepare(
-src/app.js:142  "SELECT id, name, city FROM restaurants WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 20",
-src/app.js:149  const pattern = `%${q.trim().replace(/[\\%_]/g, '\\$&')}%`;
-src/app.js:150  res.json({ data: searchRestaurants.all(pattern) });
+src/app.js:146  const searchRestaurants = db.prepare(
+src/app.js:147  "SELECT id, name, city FROM restaurants WHERE name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 20",
+src/app.js:154  const pattern = `%${q.trim().replace(/[\\%_]/g, '\\$&')}%`;
+src/app.js:155  res.json({ data: searchRestaurants.all(pattern) });
 
 === Toutes les requêtes SQL du projet qui contiennent un ${...} ===
 (On cherche dans src/ chaque prepare(`...`) ou exec(`...`) et on liste ce qui est inséré dans le texte.)
 
-src/app.js:116  insère : SUMMARY
-src/app.js:118  insère : SUMMARY
-src/app.js:119  insère : SUMMARY
+src/app.js:121  insère : SUMMARY
+src/app.js:123  insère : SUMMARY
+src/app.js:124  insère : SUMMARY
+src/app.js:255  insère : SUMMARY
 src/seed.js:9  insère : table
 
 SUMMARY est une constante écrite dans le code (la liste des colonnes) et table vaut restaurants, users ou orders,

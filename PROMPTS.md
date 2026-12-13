@@ -240,3 +240,17 @@ Elle a sorti la vérification du mot de passe de la route de connexion dans une 
 **Ce qu'on a dû corriger, et pourquoi :**
 - En cas d'échec, la page affichait `err.detail`, un champ qui n'existe pas dans notre classe d'erreur (le message est dans `err.message`). Le test l'a montré avant le commit.
 - Le libellé d'un sabotage disait « crée l'autorisation même quand on clique sur Refuser ». C'était faux : avec ce sabotage, « Refuser » mène à une page d'erreur sans rien créer. On a remis un libellé exact.
+
+## Vérification finale du rendu
+**Ce qu'on a demandé à l'IA :**
+> Vérifie que tout est bien rendu selon le sujet.
+
+**Ce qu'elle a fait :**
+- Elle a comparé chaque étape au sujet : le résultat attendu, la preuve demandée et les questions 🤔 dans le journal.
+- Elle a refait un clone neuf depuis GitHub. Sur ce clone : `npm ci`, `npm test` (21/21), `init-env`, `seed`, `npm start`, puis les exemples curl du README.
+
+**Ce qu'elle a trouvé, et qu'on a corrigé :**
+- Une commande curl du README ne marchait pas telle quelle sur Mac : zsh refuse l'URL `...?q=piz` sans guillemets.
+- Le journal citait encore la ligne de `jwt.verify` d'avant l'étape 10. Il manquait aussi l'appli autorisée de l'étape 12 dans le tableau des droits, et la réponse explicite à « quelles pages, quelles redirections ? ».
+- Le sujet demande « une courte vidéo ou trois captures du parcours » pour l'étape 12. On n'avait que la trace texte, donc on a ajouté trois captures d'écran.
+- Les numéros de ligne dans les preuves 8 et 9 dataient de leur commit. On a refait ces deux captures, et leurs conclusions ne changent pas.
