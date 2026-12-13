@@ -1,0 +1,41 @@
+=== Le vrai jeton d'Alice (client), décodé ===
+{"role":"client","iat":1797180352,"exp":1797181252,"aud":"miamzy-app","iss":"miamzy-api","sub":"201"}
+
+=== Référence : le vrai jeton, sans modification, est accepté ===
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgwMzUyLCJleHAiOjE3OTcxODEyNTIsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.SxnrS6MAXvwvxPMgiORvfAQuOzZkzwbBFbImj4H0qxI
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":5000,"restaurantId":15,"userId":118,"status":"pending","totalCents":750,"createdAt":"2026-04-15T03:30:00.000Z"}],"nextCursor":"5000"}
+
+=== Attaque 1 : on se fait passer pour l'admin ("role": "admin", "sub": "205") et on garde la signature d'origine ===
+Partie du milieu modifiée : {"role":"admin","iat":1797180352,"exp":1797181252,"aud":"miamzy-app","iss":"miamzy-api","sub":"205"}
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODAzNTIsImV4cCI6MTc5NzE4MTI1MiwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDUifQ.SxnrS6MAXvwvxPMgiORvfAQuOzZkzwbBFbImj4H0qxI
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton invalide."}
+
+=== Attaque 2 : un jeton sans signature (en-tête "alg": "none", signature vide) ===
+En-tête : {"alg":"none","typ":"JWT"}
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODAzNTIsImV4cCI6MTc5NzE4MTI1MiwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDEifQ.
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton invalide."}
+
+=== Attaque 3 : un jeton bien formé, signé HS256 avec une autre clé ===
+Contenu : {"role":"admin","iat":1797180352,"exp":1797181252,"aud":"miamzy-app","iss":"miamzy-api","sub":"205"}
+
+>>> GET /v1/orders?limit=1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYWRtaW4iLCJpYXQiOjE3OTcxODAzNTIsImV4cCI6MTc5NzE4MTI1MiwiYXVkIjoibWlhbXp5LWFwcCIsImlzcyI6Im1pYW16eS1hcGkiLCJzdWIiOiIyMDUifQ.R-el7HrZ8bPrAJz27GHTHqN2_5rwahP-ihekP7Z8rXA
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton invalide."}
+

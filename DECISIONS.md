@@ -80,3 +80,18 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
   - Un « refresh token » pour renouveler le jeton sans redemander le mot de passe. C'est plus confortable, mais il faudrait le stocker, le révoquer et le faire tourner. Se reconnecter toutes les 15 minutes suffit pour le TP.
   - Prendre le rôle dans le jeton sans relire la base. Ça économise une requête, mais un admin rétrogradé garderait ses droits jusqu'à 15 minutes.
   - Des sessions côté serveur avec un cookie. Ça marche aussi, mais le sujet demande un jeton, et une appli mobile gère plus simplement un en-tête qu'un cookie.
+
+## Étape 3 — Un jeton qu'on ne peut pas modifier
+- **Ce qu'on a décidé :**
+  - **Notre code vérifie le jeton, il ne fait pas que le lire.** La ligne est `src/auth.js:46` :
+    `claims = jwt.verify(token, jwtSecret, { algorithms: [ALGORITHM], issuer: ISSUER, audience: AUDIENCE });`
+    Dans tout le projet, il n'y a aucun `jwt.decode` ni aucun `atob`/`Buffer.from` sur un jeton côté API. Les seuls décodages sont dans le script de preuves, pour afficher le contenu.
+  - **Un jeton sans signature** (`"alg": "none"`) est refusé : 401 « Jeton invalide. ». Comme on impose `algorithms: ['HS256']`, la bibliothèque refuse tout autre algorithme, `none` compris.
+  - Toute erreur de vérification donne la même réponse, 401 « Jeton invalide. » : signature fausse, mauvais algorithme, mauvais émetteur ou mauvaise audience, jeton mal formé. Seule l'expiration a son propre message, pour que l'appli sache qu'il faut se reconnecter.
+- **Pourquoi :**
+  - La signature est calculée sur l'en-tête et le contenu avec notre clé. Si on change une seule lettre du contenu, la signature ne correspond plus, et sans la clé on ne peut pas en calculer une nouvelle. C'est exactement ce que la fonction de l'incident 3 (le cas 3 du bloc 2) ne vérifiait pas.
+  - Si on laissait le jeton choisir son algorithme, un attaquant mettrait `none` et n'aurait plus besoin de signature du tout. C'est le serveur qui décide de l'algorithme, pas le jeton.
+  - On ne dit pas pourquoi un jeton est invalide : ce serait donner des indices à celui qui essaie d'en fabriquer un.
+- **Ce qu'on a écarté, et pourquoi :**
+  - Décoder le jeton nous-mêmes pour « gagner une dépendance » : c'est précisément le bug de l'incident 3. La vérification est faite par une bibliothèque connue, avec l'algorithme imposé.
+  - Accepter plusieurs algorithmes « au cas où » : chaque algorithme de plus est une porte de plus.

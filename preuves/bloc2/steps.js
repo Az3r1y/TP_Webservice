@@ -82,4 +82,41 @@ export const steps = {
       await call('GET', '/v1/orders?limit=1', { token: short });
     },
   },
+
+  3: {
+    async run({ call, log, login }) {
+      const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+      const token = await login('alice@miamzy.test');
+      const [header, , signature] = token.split('.');
+      const claims = decode(token);
+      log('=== Le vrai jeton d\'Alice (client), décodé ===');
+      log(JSON.stringify(claims));
+      log();
+      log('=== Référence : le vrai jeton, sans modification, est accepté ===');
+      log();
+      await call('GET', '/v1/orders?limit=1', { token });
+
+      log('=== Attaque 1 : on se fait passer pour l\'admin ("role": "admin", "sub": "205") et on garde la signature d\'origine ===');
+      const forged = `${header}.${b64({ ...claims, role: 'admin', sub: '205' })}.${signature}`;
+      log(`Partie du milieu modifiée : ${JSON.stringify(decode(forged))}`);
+      log();
+      await call('GET', '/v1/orders?limit=1', { token: forged });
+
+      log('=== Attaque 2 : un jeton sans signature (en-tête "alg": "none", signature vide) ===');
+      const unsigned = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ ...claims, role: 'admin' })}.`;
+      log(`En-tête : ${JSON.stringify(JSON.parse(Buffer.from(unsigned.split('.')[0], 'base64url')))}`);
+      log();
+      await call('GET', '/v1/orders?limit=1', { token: unsigned });
+
+      log('=== Attaque 3 : un jeton bien formé, signé HS256 avec une autre clé ===');
+      const { default: jwt } = await import('jsonwebtoken');
+      const { randomBytes } = await import('node:crypto'); // la clé de l'attaquant, tirée au hasard
+      const otherKey = jwt.sign({ role: 'admin' }, randomBytes(32).toString('hex'), {
+        algorithm: 'HS256', subject: '205', expiresIn: 900, issuer: 'miamzy-api', audience: 'miamzy-app',
+      });
+      log(`Contenu : ${JSON.stringify(decode(otherKey))}`);
+      log();
+      await call('GET', '/v1/orders?limit=1', { token: otherKey });
+    },
+  },
 };

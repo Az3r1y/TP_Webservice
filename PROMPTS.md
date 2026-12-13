@@ -133,3 +133,13 @@ Elle vérifie le jeton avec l'algorithme imposé, et l'API refuse de démarrer s
 Une revue de sécurité automatique a remarqué que la capture de l'étape 1 montrait les hashs bcrypt en entier. Même si le mot de passe de démo est aléatoire, un dépôt public ne doit pas les donner. Le script de preuves coupe maintenant chaque hash après le sel : on voit `$2b$12$` et le sel, pas le reste.
 
 Dans la capture, on voit aussi qu'Alice reçoit dans sa liste la commande 5000, qui n'est pas à elle. C'est normal à cette étape : l'étape 4 s'en occupe.
+
+## Étape 3
+**Ce qu'on a demandé à l'IA :**
+> Rejouer l'incident 3 contre notre API : rôle modifié, jeton sans signature, autre clé.
+
+**Ce qu'elle a bien fait :**
+Le code de l'étape 2 refusait déjà les trois jetons, il n'y a rien eu à changer dans l'API. Elle a écrit la preuve en fabriquant les trois jetons à la main, sans jwt.io, pour qu'on puisse la relancer.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+Pour l'attaque 3, sa première version écrivait en dur dans le script la « clé de l'attaquant ». Ce n'est pas un vrai secret, mais à l'étape 9 notre recherche de secrets l'aurait trouvée, et un relecteur aurait pu croire à une fuite. La clé est maintenant tirée au hasard à chaque lancement.
