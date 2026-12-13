@@ -231,3 +231,49 @@ test('connexion réelle : bons identifiants = jeton de 15 minutes utilisable, le
   const ghost = issueUserToken({ id: 999999, role: 'admin' }, { jwtSecret, tokenTtlSeconds: 900 });
   assert.equal((await api('/v1/users/me', { token: ghost })).status, 401);
 });
+
+test('consentement (étape 12) : Refuser ne donne rien, Autoriser donne un jeton limité aux commandes du client, révocable', async (t) => {
+  const { api, db, close } = await startApi();
+  t.after(close);
+  const consent = (fields) => api('/v1/consent', {
+    method: 'POST', raw: new URLSearchParams({ app: 'nutriapp', ...fields }).toString(),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  const grants = () => db.prepare('SELECT COUNT(*) AS n FROM app_grants').get().n;
+
+  const page = await api('/v1/consent?app=nutriapp');
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  const html = await page.text();
+  assert.match(html, /Cette application souhaite lire vos commandes/);
+  assert.match(html, /Refuser/);
+  assert.match(html, /Autoriser/);
+  assert.equal((await api('/v1/consent?app=%3Cscript%3E')).status, 400, 'appli inconnue refusée');
+
+  assert.equal((await consent({ decision: 'refuser' })).status, 200);
+  assert.equal((await consent({ decision: 'autoriser', email: 'alice@miamzy.test', password: 'mauvais-mot' })).status, 401);
+  assert.equal(grants(), 0, 'ni le refus ni un mauvais mot de passe ne créent d\'autorisation');
+
+  const ok = await consent({ decision: 'autoriser', email: 'alice@miamzy.test', password: DEMO_PASSWORD });
+  assert.equal(ok.status, 200);
+  const token = (await ok.text()).match(/<code id="token">([^<]+)<\/code>/)[1];
+  assert.equal(grants(), 1);
+
+  const orders = await api('/v1/orders?limit=100', { token });
+  assert.equal(orders.status, 200);
+  const { data } = await orders.json();
+  assert.ok(data.length > 0 && data.every((o) => o.userId === 201), 'seulement les commandes d\'Alice');
+
+  const before = snapshot(db);
+  await assertProblem(await api('/v1/users/me', { token }), 403);
+  await assertProblem(await api('/v1/orders/1', { token }), 403);
+  await assertProblem(await api('/v1/orders/1/payments', { method: 'POST', token, body: { method: 'card' }, headers: { 'Idempotency-Key': 'cle-appli-00001' } }), 403);
+  await assertProblem(await api('/v1/restaurants/1/orders', { method: 'POST', token, body: { items: [{ dishId: 1, quantity: 1 }] } }), 403);
+  assert.deepEqual(snapshot(db), before);
+
+  const [grant] = (await (await api('/v1/users/me/apps', { as: 'alice' })).json()).data;
+  await assertProblem(await api(`/v1/users/me/apps/${grant.id}`, { method: 'DELETE', as: 'bob' }), 404);
+  assert.equal((await api('/v1/orders', { token })).status, 200, 'Bob n\'a pas pu révoquer l\'accès d\'Alice');
+  assert.equal((await api(`/v1/users/me/apps/${grant.id}`, { method: 'DELETE', as: 'alice' })).status, 204);
+  await assertProblem(await api('/v1/orders', { token }), 401);
+});

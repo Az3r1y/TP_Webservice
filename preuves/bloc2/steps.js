@@ -463,5 +463,61 @@ export const steps = {
       log(JSON.stringify(db.prepare('SELECT id, name, restaurant_id, scope, revoked_at FROM partners').all(), null, 2));
     },
   },
+
+  12: {
+    async run({ call, log, login, db }) {
+      const form = (fields) => ({
+        body: new URLSearchParams({ app: 'nutriapp', ...fields }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+      log('=== 1. NutriApp envoie Alice sur l\'écran de consentement de Miamzy ===');
+      log();
+      await call('GET', '/v1/consent?app=nutriapp');
+      log('=== 2. Une appli inconnue ne peut pas afficher l\'écran ===');
+      log();
+      await call('GET', '/v1/consent?app=miamzy-officiel');
+      log('=== 3. Alice clique sur « Refuser » ===');
+      log();
+      await call('POST', '/v1/consent', form({ decision: 'refuser' }));
+      log(`Autorisations en base : ${db.prepare('SELECT COUNT(*) AS n FROM app_grants').get().n}`);
+      log();
+      log('=== 4. Alice clique sur « Autoriser » (avec son e-mail et son mot de passe, tapés chez Miamzy) ===');
+      log();
+      const page = await call('POST', '/v1/consent', form({ decision: 'autoriser', email: 'alice@miamzy.test', password: process.env.DEMO_PASSWORD }));
+      const token = page.text.match(/<code id="token">([^<]+)<\/code>/)[1];
+      log('Contenu du jeton remis à NutriApp, décodé :');
+      log(JSON.stringify(decode(token), null, 2));
+      log();
+      log('=== 5. NutriApp lit les commandes d\'Alice avec ce jeton ===');
+      log();
+      const r = await call('GET', '/v1/orders?limit=3', { token, quiet: true });
+      log(`GET /v1/orders?limit=3 : HTTP ${r.status}, ${r.json.data.length} commandes, userId : ${[...new Set(r.json.data.map((o) => o.userId))]}`);
+      log();
+      log('=== 6. Tout le reste est refusé à ce jeton ===');
+      log();
+      for (const [method, path, body] of [['GET', '/v1/users/me'], ['GET', '/v1/orders/1'],
+        ['POST', '/v1/orders/1/payments', { method: 'card' }], ['POST', '/v1/restaurants/1/orders', { items: [{ dishId: 1, quantity: 1 }] }]]) {
+        const res = await call(method, path, { token, body, headers: { 'Idempotency-Key': 'cle-appli-00001' }, quiet: true });
+        log(`${method} ${path} : HTTP ${res.status} ${res.json?.detail ?? ''}`);
+      }
+      log();
+      log('=== 7. Alice voit ses autorisations et retire celle de NutriApp ===');
+      log();
+      const alice = await login('alice@miamzy.test');
+      const grants = await call('GET', '/v1/users/me/apps', { token: alice });
+      const bob = await login('bob@miamzy.test');
+      log('--- Bob essaie d\'abord de la retirer à sa place ---');
+      log();
+      await call('DELETE', `/v1/users/me/apps/${grants.json.data[0].id}`, { token: bob });
+      log('--- Alice la retire ---');
+      log();
+      await call('DELETE', `/v1/users/me/apps/${grants.json.data[0].id}`, { token: alice });
+      log('=== 8. Le jeton de NutriApp est refusé ===');
+      log();
+      await call('GET', '/v1/orders?limit=3', { token });
+      log('=== La table app_grants ===');
+      log(JSON.stringify(db.prepare('SELECT * FROM app_grants').all(), null, 2));
+    },
+  },
 };
 const serverLogs = [];

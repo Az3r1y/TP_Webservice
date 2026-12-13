@@ -1,4 +1,5 @@
 import express from 'express';
+import { consentRoutes } from './consent.js';
 import { ApiError, errorHandler, notFoundRoute, parseId } from './errors.js';
 import { couriersRouters } from './couriers.js';
 import { rateLimit } from './rateLimit.js';
@@ -25,7 +26,9 @@ export function createApp({
   app.use(express.json());
   const v1 = express.Router();
   app.use('/v1', v1);
-  v1.use(authRoutes({ db, bcryptCost, jwtSecret, tokenTtlSeconds, limits: limits.login, registerLimits: limits.register, log }));
+  const auth = authRoutes({ db, bcryptCost, jwtSecret, tokenTtlSeconds, limits: limits.login, registerLimits: limits.register, log });
+  v1.use(auth);
+  v1.use(consentRoutes({ db, jwtSecret, allow, checkCredentials: auth.checkCredentials }));
   v1.use(couriers.reads);
 
   function transaction(fn) {
@@ -153,11 +156,13 @@ export function createApp({
   });
 
   // 1. Lister ses commandes : un client voit les siennes, un livreur celles qu'il livre.
-  v1.get('/orders', allow('client', 'courier'), (req, res) => {
+  // Étape 12 : une appli autorisée par un client (rôle « app ») voit les commandes de CE client, en lecture.
+  v1.get('/orders', allow('client', 'courier', 'app'), (req, res) => {
     const { id, role } = req.auth;
-    const { page, nextCursor } = paginate(req, (cursor, n) => (role === 'client'
-      ? listOrdersOfClient.all(id, cursor, n)
-      : listOrdersOfCourier.all(id, cursor, n)));
+    if (role === 'app' && !req.auth.scopes.includes('orders:read')) throw new ApiError(403, 'Ce jeton ne permet pas de lire les commandes.');
+    const { page, nextCursor } = paginate(req, (cursor, n) => (role === 'courier'
+      ? listOrdersOfCourier.all(id, cursor, n)
+      : listOrdersOfClient.all(id, cursor, n)));
     res.json({ data: page.map(toOrderSummary), nextCursor });
   });
 

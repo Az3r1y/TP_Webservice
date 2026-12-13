@@ -229,3 +229,14 @@ Deux tests ne pouvaient pas échouer pour la bonne raison.
 - Le test de recherche comparait le nombre de pizzerias à une requête sur la base de test, qui n'en contient parfois aucune. « 0 = 0 » passait toujours. On ajoute maintenant une pizzeria avant la recherche, et on vérifie qu'elle est trouvée.
 
 Le script de sabotage n'affichait rien au premier essai, parce que `node --test test/` ne prend pas un dossier. On passe maintenant le même motif que `npm test` (`test/*.test.js`).
+
+## Étape 12 (bonus)
+**Ce qu'on a demandé à l'IA :**
+> L'étape 12 : un écran de consentement Refuser / Autoriser, un jeton limité au client, et une route pour retirer l'accès.
+
+**Ce qu'elle a bien fait :**
+Elle a sorti la vérification du mot de passe de la route de connexion dans une fonction commune. L'écran de consentement a donc le même blocage après 5 échecs que la connexion. Elle a aussi protégé la page : seules les applis connues peuvent l'afficher, le HTML est échappé, la page ne peut pas être affichée dans le cadre d'un autre site et n'est pas gardée en cache. Elle a ajouté 2 sabotages, et le test de l'étape 12 devient rouge pour les deux.
+
+**Ce qu'on a dû corriger, et pourquoi :**
+- En cas d'échec, la page affichait `err.detail`, un champ qui n'existe pas dans notre classe d'erreur (le message est dans `err.message`). Le test l'a montré avant le commit.
+- Le libellé d'un sabotage disait « crée l'autorisation même quand on clique sur Refuser ». C'était faux : avec ce sabotage, « Refuser » mène à une page d'erreur sans rien créer. On a remis un libellé exact.

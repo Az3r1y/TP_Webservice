@@ -1,6 +1,6 @@
 Sabotages des protections du bloc 2 : pour chacun, les tests qui deviennent rouges.
 
-Avant tout sabotage : 20 tests verts, 0 rouge.
+Avant tout sabotage : 21 tests verts, 0 rouge.
 
 --- On lit le jeton au lieu de le vérifier (jwt.decode) (src/auth.js)
     ✖ jeton falsifié (incident 3) : rôle modifié, sans signature, autre clé ou expiré, tous refusés en 401
@@ -31,6 +31,12 @@ Avant tout sabotage : 20 tests verts, 0 rouge.
 
 --- Un partenaire révoqué garde son accès (src/auth.js)
     ✖ jeton partenaire (cas 4) : lecture de son restaurant seulement, rien en écriture, révocable seul
+
+--- Une appli dont le client a retiré l'accès le garde (src/auth.js)
+    ✖ consentement (étape 12) : Refuser ne donne rien, Autoriser donne un jeton limité aux commandes du client, révocable
+
+--- Le bouton Refuser n'est plus traité comme un refus (src/consent.js)
+    ✖ consentement (étape 12) : Refuser ne donne rien, Autoriser donne un jeton limité aux commandes du client, révocable
 
 --- Le contrôle « une garde sur chaque route » ne fait plus rien (src/auth.js)
     ✖ refus par défaut : une route ajoutée sans garde empêche l'API de démarrer

@@ -2,31 +2,32 @@
 > miamzy@1.0.0 test
 > node --test test/*.test.js
 
-✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (54.555416ms)
-✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (18.217875ms)
-✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (13.934542ms)
-✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (12.817417ms)
-✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (14.058667ms)
-✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (12.63025ms)
-✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (11.647791ms)
-✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (11.788708ms)
-✔ livreurs : la position est remplacée, un livreur qui s'emballe reçoit 429 sans bloquer les autres (15.780084ms)
-✔ sans jeton : toutes les routes protégées répondent 401 et rien ne change en base (67.881084ms)
-✔ jeton falsifié (incident 3) : rôle modifié, sans signature, autre clé ou expiré, tous refusés en 401 (23.427167ms)
-✔ BOLA (cas 1) : Bob ne voit, ne paie et ne consulte rien d'Alice, et rien n'est écrit en base (14.299583ms)
-✔ BFLA (cas 5) : un client n'appelle ni la route admin ni la livraison, le livreur oui (14.68625ms)
-✔ refus par défaut : une route ajoutée sans garde empêche l'API de démarrer (1.914125ms)
-✔ force brute (cas 2) : 5 échecs puis 429 + Retry-After, même avec le bon mot de passe, et aucun mot de passe dans les journaux (21.379875ms)
-✔ mass assignment (cas 6) : rôle, prix, statut et propriétaire envoyés par le client sont ignorés, valeurs interdites en 422 (15.252542ms)
-✔ injection SQL (cas 7) : la recherche renvoie 0 résultat pour une injection, et les pizzerias pour « piz » (12.749084ms)
-✔ jeton partenaire (cas 4) : lecture de son restaurant seulement, rien en écriture, révocable seul (15.510875ms)
-✔ secrets (cas 8) : l'API refuse de démarrer sans clé, avec une clé courte ou pas aléatoire (1.750333ms)
-✔ connexion réelle : bons identifiants = jeton de 15 minutes utilisable, le hash ne sort jamais (12.933417ms)
-ℹ tests 20
+✔ double paiement : 3 envois avec la même clé = 1 seul paiement en base, 3 réponses identiques (52.56675ms)
+✔ paiement sans clé : refusé avec 400 et un message clair, rien en base (17.207583ms)
+✔ liste plafonnée : 20 par défaut, jamais plus de 100, et la page suivante continue sans doublon (13.457916ms)
+✔ profil sans fuite : ni e-mail, ni téléphone, ni mot de passe, ni dans le profil ni dans la commande (11.854041ms)
+✔ erreurs : 404 pour une commande inexistante, 422 pour un panier vide, 400 pour du JSON illisible, même forme (13.006917ms)
+✔ limite de débit : 429 + Retry-After au-delà de la limite, un autre client continue, la base n'est pas touchée (12.636584ms)
+✔ code promo : 10 % appliqués une seule fois, et sans code la commande est identique à avant (12.899167ms)
+✔ création de commande : 201 + Location, et le prix vient de la carte, pas du client (11.818375ms)
+✔ livreurs : la position est remplacée, un livreur qui s'emballe reçoit 429 sans bloquer les autres (14.724667ms)
+✔ sans jeton : toutes les routes protégées répondent 401 et rien ne change en base (59.583666ms)
+✔ jeton falsifié (incident 3) : rôle modifié, sans signature, autre clé ou expiré, tous refusés en 401 (23.086625ms)
+✔ BOLA (cas 1) : Bob ne voit, ne paie et ne consulte rien d'Alice, et rien n'est écrit en base (14.486833ms)
+✔ BFLA (cas 5) : un client n'appelle ni la route admin ni la livraison, le livreur oui (14.440042ms)
+✔ refus par défaut : une route ajoutée sans garde empêche l'API de démarrer (1.951875ms)
+✔ force brute (cas 2) : 5 échecs puis 429 + Retry-After, même avec le bon mot de passe, et aucun mot de passe dans les journaux (22.37075ms)
+✔ mass assignment (cas 6) : rôle, prix, statut et propriétaire envoyés par le client sont ignorés, valeurs interdites en 422 (14.741541ms)
+✔ injection SQL (cas 7) : la recherche renvoie 0 résultat pour une injection, et les pizzerias pour « piz » (11.7235ms)
+✔ jeton partenaire (cas 4) : lecture de son restaurant seulement, rien en écriture, révocable seul (14.31025ms)
+✔ secrets (cas 8) : l'API refuse de démarrer sans clé, avec une clé courte ou pas aléatoire (1.707792ms)
+✔ connexion réelle : bons identifiants = jeton de 15 minutes utilisable, le hash ne sort jamais (13.003958ms)
+✔ consentement (étape 12) : Refuser ne donne rien, Autoriser donne un jeton limité aux commandes du client, révocable (17.768292ms)
+ℹ tests 21
 ℹ suites 0
-ℹ pass 20
+ℹ pass 21
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 289.804208
+ℹ duration_ms 294.0545

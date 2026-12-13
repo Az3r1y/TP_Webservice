@@ -1,0 +1,132 @@
+=== 1. NutriApp envoie Alice sur l'écran de consentement de Miamzy ===
+
+>>> GET /v1/consent?app=nutriapp
+<<< HTTP 200 OK
+<<< content-type: text/html; charset=utf-8
+<<< <!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>NutriApp : autorisation</title>
+<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}input{width:100%;padding:.4rem}button{padding:.5rem 1.2rem;margin-right:.5rem}
+code{word-break:break-all}</style></head>
+<body><h1>Miamzy</h1>
+<p><strong>Cette application souhaite lire vos commandes.</strong></p>
+<p>NutriApp pourra voir la liste de vos commandes Miamzy. Elle ne pourra ni commander, ni payer, ni voir votre profil.
+Vous pourrez retirer cet accès à tout moment.</p>
+<form method="post" action="/v1/consent">
+  <input type="hidden" name="app" value="nutriapp">
+  <label>E-mail <input name="email" type="email" autocomplete="username"></label>
+  <label>Mot de passe <input name="password" type="password" autocomplete="current-password"></label>
+  <button name="decision" value="refuser">Refuser</button>
+  <button name="decision" value="autoriser">Autoriser</button>
+</form></body></html>
+
+=== 2. Une appli inconnue ne peut pas afficher l'écran ===
+
+>>> GET /v1/consent?app=miamzy-officiel
+<<< HTTP 400 Bad Request
+<<< content-type: text/html; charset=utf-8
+<<< <!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Application inconnue</title>
+<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}input{width:100%;padding:.4rem}button{padding:.5rem 1.2rem;margin-right:.5rem}
+code{word-break:break-all}</style></head>
+<body><h1>Miamzy</h1><p>Cette application n'est pas connue de Miamzy.</p></body></html>
+
+=== 3. Alice clique sur « Refuser » ===
+
+>>> POST /v1/consent
+>>> Content-Type: application/x-www-form-urlencoded
+>>> app=nutriapp&decision=refuser
+<<< HTTP 200 OK
+<<< content-type: text/html; charset=utf-8
+<<< <!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Accès refusé</title>
+<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}input{width:100%;padding:.4rem}button{padding:.5rem 1.2rem;margin-right:.5rem}
+code{word-break:break-all}</style></head>
+<body><h1>Miamzy</h1><p>Vous avez refusé. NutriApp n'a reçu aucun accès à vos commandes.</p></body></html>
+
+Autorisations en base : 0
+
+=== 4. Alice clique sur « Autoriser » (avec son e-mail et son mot de passe, tapés chez Miamzy) ===
+
+>>> POST /v1/consent
+>>> Content-Type: application/x-www-form-urlencoded
+>>> app=nutriapp&decision=autoriser&email=alice%40miamzy.test&password=••••••••
+<<< HTTP 200 OK
+<<< content-type: text/html; charset=utf-8
+<<< <!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Accès autorisé</title>
+<style>body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
+label{display:block;margin:.6rem 0}input{width:100%;padding:.4rem}button{padding:.5rem 1.2rem;margin-right:.5rem}
+code{word-break:break-all}</style></head>
+<body><h1>Miamzy</h1>
+<p>NutriApp peut maintenant lire vos commandes. Autorisation n° 1.</p>
+<p>Jeton remis à l'application :</p><p><code id="token">eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJncmFudCIsInNjb3BlIjoib3JkZXJzOnJlYWQiLCJhcHAiOiJudXRyaWFwcCIsImlhdCI6MTc5NzE4MTczNiwiZXhwIjoxNzk5NzczNzM2LCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6ImdyYW50OjEifQ.S-LSWfVrdyOqais5g6i0XlbpEJCqC1CizNue4xcaVnY</code></p></body></html>
+
+Contenu du jeton remis à NutriApp, décodé :
+{
+  "typ": "grant",
+  "scope": "orders:read",
+  "app": "nutriapp",
+  "iat": 1797181736,
+  "exp": 1799773736,
+  "aud": "miamzy-app",
+  "iss": "miamzy-api",
+  "sub": "grant:1"
+}
+
+=== 5. NutriApp lit les commandes d'Alice avec ce jeton ===
+
+GET /v1/orders?limit=3 : HTTP 200, 3 commandes, userId : 201
+
+=== 6. Tout le reste est refusé à ce jeton ===
+
+GET /v1/users/me : HTTP 403 Votre rôle ne permet pas cette action.
+GET /v1/orders/1 : HTTP 403 Votre rôle ne permet pas cette action.
+POST /v1/orders/1/payments : HTTP 403 Votre rôle ne permet pas cette action.
+POST /v1/restaurants/1/orders : HTTP 403 Votre rôle ne permet pas cette action.
+
+=== 7. Alice voit ses autorisations et retire celle de NutriApp ===
+
+>>> GET /v1/users/me/apps
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgxNzM3LCJleHAiOjE3OTcxODI2MzcsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.n5VrtgYIZZNNJ0Ge_cJ-9ups0U42ifrw3KTn2HeLtRs
+<<< HTTP 200 OK
+<<< content-type: application/json; charset=utf-8
+<<< {"data":[{"id":1,"app":"NutriApp","scope":"orders:read","createdAt":"2026-12-13T17:08:56.866Z","revokedAt":null}]}
+
+--- Bob essaie d'abord de la retirer à sa place ---
+
+>>> DELETE /v1/users/me/apps/1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgxNzM3LCJleHAiOjE3OTcxODI2MzcsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAyIn0.MUaLl0WP7x5KgnzDIJugi02_lRnp7Myuh5X2tmScK-4
+<<< HTTP 404 Not Found
+<<< content-type: application/problem+json; charset=utf-8
+<<< {"type":"https://miamzy.example/problems/404","title":"Ressource introuvable","status":404,"detail":"L'autorisation 1 n'existe pas."}
+
+--- Alice la retire ---
+
+>>> DELETE /v1/users/me/apps/1
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiY2xpZW50IiwiaWF0IjoxNzk3MTgxNzM3LCJleHAiOjE3OTcxODI2MzcsImF1ZCI6Im1pYW16eS1hcHAiLCJpc3MiOiJtaWFtenktYXBpIiwic3ViIjoiMjAxIn0.n5VrtgYIZZNNJ0Ge_cJ-9ups0U42ifrw3KTn2HeLtRs
+<<< HTTP 204 No Content
+<<< 
+
+=== 8. Le jeton de NutriApp est refusé ===
+
+>>> GET /v1/orders?limit=3
+>>> Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXAiOiJncmFudCIsInNjb3BlIjoib3JkZXJzOnJlYWQiLCJhcHAiOiJudXRyaWFwcCIsImlhdCI6MTc5NzE4MTczNiwiZXhwIjoxNzk5NzczNzM2LCJhdWQiOiJtaWFtenktYXBwIiwiaXNzIjoibWlhbXp5LWFwaSIsInN1YiI6ImdyYW50OjEifQ.S-LSWfVrdyOqais5g6i0XlbpEJCqC1CizNue4xcaVnY
+<<< HTTP 401 Unauthorized
+<<< content-type: application/problem+json; charset=utf-8
+<<< www-authenticate: Bearer error="invalid_token"
+<<< {"type":"https://miamzy.example/problems/401","title":"Non authentifié","status":401,"detail":"Jeton invalide ou révoqué."}
+
+=== La table app_grants ===
+[
+  {
+    "id": 1,
+    "user_id": 201,
+    "app": "nutriapp",
+    "scope": "orders:read",
+    "created_at": "2026-12-13T17:08:56.866Z",
+    "revoked_at": "2026-12-13T17:08:57.313Z"
+  }
+]

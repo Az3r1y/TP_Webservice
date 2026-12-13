@@ -88,6 +88,16 @@ export function openDb(path = 'miamzy.db') {
 
     -- Bloc 2, étape 10 : les partenaires (applis tierces). Un jeton partenaire n'est valable que si sa ligne existe
     -- et n'est pas révoquée. scope dit ce qu'il a le droit de faire, restaurant_id sur quel restaurant.
+    -- Bloc 2, étape 12 : les autorisations données par un client à une appli (écran de consentement).
+    CREATE TABLE IF NOT EXISTS app_grants (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id),
+      app        TEXT NOT NULL,
+      scope      TEXT NOT NULL CHECK (scope IN ('orders:read')),
+      created_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS partners (
       id            INTEGER PRIMARY KEY,
       name          TEXT NOT NULL,

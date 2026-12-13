@@ -275,3 +275,24 @@ Bibliothèques ajoutées : `jsonwebtoken` pour les jetons et `bcryptjs` pour les
 - **Ce qu'on a décidé :** `openapi.yaml` passe en **2.0.0**. Il décrit maintenant le schéma `bearerAuth` (JWT), qui s'applique à toutes les routes par défaut. Seules l'inscription, la connexion et la recherche ont `security: []`. Il ajoute les réponses 401 et 403 et les 7 nouvelles routes (connexion, inscription, mon compte, recherche, livraison, liste admin, commandes d'un restaurant, partenaires). Il retire `userId` de la création de commande.
 - **Pourquoi :** le bloc 2 casse le contrat : le jeton devient obligatoire, et `userId` n'est plus lu à la création de commande. D'où la version majeure. On garde pourtant le chemin `/v1` : aucune appli extérieure n'utilisait encore l'API, donc personne n'est à faire migrer. Avec des clients en production, on aurait ouvert `/v2` à côté de `/v1`, comme au TP 1.
 - **Ce qu'on a écarté, et pourquoi :** ouvrir `/v2` et garder un `/v1` sans jeton. Ce serait garder exactement les failles que le bloc 2 corrige.
+
+## Étape 12 (bonus) — L'écran de consentement
+- **Ce qu'on a décidé :**
+  - **L'écran :** `GET /v1/consent?app=nutriapp` renvoie une page HTML : « Cette application souhaite lire vos commandes », ce que l'appli pourra et ne pourra pas faire, un champ e-mail, un champ mot de passe, et les boutons **Refuser** / **Autoriser**. Le client tape son mot de passe chez Miamzy, jamais chez NutriApp : l'appli ne le voit pas.
+  - **Refuser** ne demande rien et ne crée rien (0 autorisation en base dans la preuve).
+  - **Autoriser :**
+    - On vérifie l'e-mail et le mot de passe avec **la même fonction que la connexion** (`checkCredentials`), donc avec le même blocage après 5 échecs et les mêmes journaux sans mot de passe.
+    - Seul un compte client peut autoriser.
+    - On crée une ligne dans `app_grants` (le client, l'appli, le scope `orders:read`) et un jeton `"typ": "grant"`, `"sub": "grant:1"`, `"scope": "orders:read"`.
+  - **Ce que permet ce jeton :** la garde lui donne le rôle `app`, avec l'id du client. Seule `GET /v1/orders` accepte ce rôle, et elle renvoie les commandes de ce client. Toutes les autres routes répondent 403 : le profil, une commande seule, payer, commander.
+  - **Retirer l'accès :** `GET /v1/users/me/apps` liste les applis autorisées, `DELETE /v1/users/me/apps/{id}` en retire une. Comme pour les partenaires, la garde relit l'autorisation en base à chaque requête : le jeton est refusé (401) dès la requête suivante. Bob ne peut pas retirer l'autorisation d'Alice : il reçoit 404.
+  - **La page elle-même est protégée :**
+    - Seules les applis connues peuvent afficher l'écran (`?app=miamzy-officiel` → 400). Sinon, n'importe qui pourrait écrire « Miamzy officiel souhaite lire vos commandes ».
+    - Tout ce qui est inséré dans le HTML est échappé.
+    - `frame-ancestors 'none'` et `X-Frame-Options: DENY` empêchent un autre site d'afficher la page en transparence pour faire cliquer sur « Autoriser ».
+    - `Cache-Control: no-store`, parce que la page peut contenir un jeton.
+- **Pourquoi :** c'est le principe d'OAuth (cas 4) : le client donne à l'appli un accès **limité** (lecture de ses commandes), **sans lui donner son mot de passe**, et **qu'il peut retirer** seul, sans changer de mot de passe ni toucher aux autres applis.
+- **Ce qu'on a écarté, et pourquoi :**
+  - **Le flux OAuth complet** (adresse de retour enregistrée, code à usage unique échangé de serveur à serveur avec PKCE, refresh tokens). C'est ce qu'il faudrait en production : le jeton ne passerait jamais par le navigateur. Ici, la page affiche le jeton, ce qui suffit à montrer le principe demandé par le bonus.
+  - **Une table des applis :** il n'y en a qu'une, une liste en dur dans `src/consent.js` suffit.
+  - **Écrire notre propre système quand des bibliothèques existent** (`oidc-provider`) : pour une vraie mise en production, on prendrait une bibliothèque ou un service (Auth0, Keycloak) plutôt que notre code.

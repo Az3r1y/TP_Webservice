@@ -49,6 +49,7 @@ const unauthorized = (detail, error = 'invalid_token') => new ApiError(401, deta
 // Le rôle utilisé ensuite vient de la base, pas du jeton : un compte supprimé ou rétrogradé perd ses droits tout de suite.
 export function makeAuthenticator({ db, jwtSecret }) {
   const findUser = db.prepare('SELECT id, role FROM users WHERE id = ?');
+  const findGrant = db.prepare('SELECT id, user_id, scope, revoked_at FROM app_grants WHERE id = ?');
   const findPartner = db.prepare('SELECT id, restaurant_id, scope, revoked_at FROM partners WHERE id = ?');
   return function authenticate(req) {
     const [scheme, token, extra] = (req.get('Authorization') ?? '').split(' ');
@@ -70,6 +71,12 @@ export function makeAuthenticator({ db, jwtSecret }) {
       const partner = findPartner.get(Number(String(claims.sub).replace(/^partner:/, '')));
       if (!partner || partner.revoked_at) throw unauthorized('Jeton invalide ou révoqué.');
       return { role: 'partner', partnerId: partner.id, restaurantId: partner.restaurant_id, scopes: partner.scope.split(' ') };
+    }
+    if (claims.typ === 'grant') {
+      // Étape 12 : jeton donné à une appli par un client (écran de consentement). Révoqué = refusé tout de suite.
+      const grant = findGrant.get(Number(String(claims.sub).replace(/^grant:/, '')));
+      if (!grant || grant.revoked_at) throw unauthorized('Jeton invalide ou révoqué.');
+      return { role: 'app', id: grant.user_id, grantId: grant.id, scopes: grant.scope.split(' ') };
     }
     const user = findUser.get(Number(claims.sub));
     if (!user) throw unauthorized('Jeton invalide.');
@@ -169,36 +176,43 @@ export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds, li
   const perAccount = failureCounter({ max: maxFailures, lockMs });
   const perIp = failureCounter({ max: maxFailuresPerIp, lockMs });
 
-  router.post('/auth/login', publicRoute, async (req, res) => {
-    const { email, password } = req.body ?? {};
-    if (typeof email !== 'string' || typeof password !== 'string') {
-      throw new ApiError(400, 'Envoyez { "email": "...", "password": "..." }.');
-    }
+  // Vérifie un e-mail et un mot de passe, avec le blocage après 5 échecs. Renvoie l'utilisateur, ou lève 401 / 429.
+  // Utilisée par la connexion ET par l'écran de consentement (étape 12) : les deux ont exactement les mêmes protections.
+  async function checkCredentials(ip, email, password) {
     const account = email.trim().toLowerCase();
     const now = Date.now();
     // Le blocage passe AVANT la vérification du mot de passe : pendant le blocage, même le bon est refusé.
     // On compte par e-mail tapé, que le compte existe ou non : sinon le blocage dirait quels e-mails sont inscrits.
-    const wait = Math.max(perAccount.retryAfter(account, now), perIp.retryAfter(req.ip, now));
+    const wait = Math.max(perAccount.retryAfter(account, now), perIp.retryAfter(ip, now));
     if (wait > 0) {
-      log(JSON.stringify({ event: 'login_blocked', email: account, ip: req.ip, retryAfter: wait, at: new Date(now).toISOString() }));
+      log(JSON.stringify({ event: 'login_blocked', email: account, ip, retryAfter: wait, at: new Date(now).toISOString() }));
       throw new ApiError(429, `Trop de tentatives de connexion. Réessayez dans ${Math.ceil(wait / 60)} minute(s).`, {
         headers: { 'Retry-After': String(wait) },
       });
     }
     // L'essai est compté avant l'attente de bcrypt : 100 requêtes envoyées en même temps ne donnent pas 100 essais.
     const failures = perAccount.fail(account, now);
-    perIp.fail(req.ip, now);
+    perIp.fail(ip, now);
 
     const user = credentialsByEmail.get(account);
     const ok = await bcrypt.compare(password, user?.password_hash ?? dummyHash);
     if (!user || !ok) {
       // Dans les journaux : l'e-mail, l'IP, le nombre d'échecs. Jamais le mot de passe tenté.
-      log(JSON.stringify({ event: 'login_failed', email: account, ip: req.ip, failures, at: new Date().toISOString() }));
+      log(JSON.stringify({ event: 'login_failed', email: account, ip, failures, at: new Date().toISOString() }));
       // Même code, même message, que le compte existe ou non : la réponse ne dit pas quel e-mail est inscrit.
       throw new ApiError(401, 'E-mail ou mot de passe incorrect.');
     }
     perAccount.reset(account);
-    perIp.undo(req.ip, now); // une connexion réussie ne compte pas comme un échec pour l'IP
+    perIp.undo(ip, now); // une connexion réussie ne compte pas comme un échec pour l'IP
+    return user;
+  }
+
+  router.post('/auth/login', publicRoute, async (req, res) => {
+    const { email, password } = req.body ?? {};
+    if (typeof email !== 'string' || typeof password !== 'string') {
+      throw new ApiError(400, 'Envoyez { "email": "...", "password": "..." }.');
+    }
+    const user = await checkCredentials(req.ip, email, password);
     res.json({ accessToken: issueUserToken(user, { jwtSecret, tokenTtlSeconds }), tokenType: 'Bearer', expiresIn: tokenTtlSeconds });
   });
   const accountById = db.prepare(findAccount);
@@ -242,5 +256,5 @@ export function authRoutes({ db, bcryptCost = 12, jwtSecret, tokenTtlSeconds, li
     res.status(201).location(`/v1/users/${id}`).json(toAccount(accountById.get(id)));
   });
 
-  return router;
+  return Object.assign(router, { checkCredentials });
 }

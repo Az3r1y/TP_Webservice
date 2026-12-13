@@ -13,7 +13,8 @@ info:
     - (2.0.0) Toutes les routes demandent un jeton (`Authorization: Bearer <jeton>`), sauf l'inscription, la connexion
       et la recherche de restaurants. Sans jeton ou avec un jeton invalide : 401. Avec un jeton dont le rôle
       ne suffit pas : 403. La ressource d'un autre client : 404, comme si elle n'existait pas.
-    - Rôles : `client`, `courier` (livreur), `admin`, et `partner` (jeton partenaire, lecture seule d'un restaurant).
+    - Rôles : `client`, `courier` (livreur), `admin`, `partner` (jeton partenaire, lecture seule d'un restaurant)
+      et `app` (jeton qu'un client a donné à une appli : lecture seule de ses commandes).
 
     Historique :
     - 1.1.0 : codes promo. Ajout du champ optionnel `promoCode` à la création de commande, et des champs
@@ -33,7 +34,7 @@ paths:
   /orders:
     get:
       summary: Lister MES commandes (les plus récentes d'abord)
-      description: Un client reçoit ses commandes, un livreur celles qu'il livre. Rôles `client`, `courier`.
+      description: Un client reçoit ses commandes, un livreur celles qu'il livre. Rôles `client`, `courier`, et `app` (jeton donné par un client à une appli sur l'écran de consentement : les commandes de ce client).
       parameters:
         - name: limit
           in: query
@@ -455,6 +456,76 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /consent:
+    get:
+      summary: Écran de consentement (page HTML)
+      description: |
+        « Cette application souhaite lire vos commandes », avec Refuser / Autoriser. `app` doit être une appli connue
+        (aujourd'hui `nutriapp`), sinon 400. La page interdit d'être affichée dans le cadre d'un autre site.
+      security: []
+      parameters:
+        - name: app
+          in: query
+          required: true
+          schema: { type: string, enum: [nutriapp] }
+      responses:
+        '200': { description: "L'écran, en HTML", content: { text/html: { schema: { type: string } } } }
+        '400': { description: Application inconnue (HTML), content: { text/html: { schema: { type: string } } } }
+    post:
+      summary: Réponse du client à l'écran de consentement
+      description: |
+        `refuser` : rien n'est créé. `autoriser` : vérifie l'e-mail et le mot de passe (même blocage après 5 échecs que
+        la connexion), puis crée une autorisation et renvoie une page avec le jeton de l'appli (scope `orders:read`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [app, decision]
+              properties:
+                app: { type: string, enum: [nutriapp] }
+                decision: { type: string, enum: [refuser, autoriser] }
+                email: { type: string }
+                password: { type: string }
+      responses:
+        '200': { description: "Refus enregistré, ou accès autorisé avec le jeton (HTML)", content: { text/html: { schema: { type: string } } } }
+        '400': { description: Application inconnue ou identifiants manquants (HTML) }
+        '401': { description: E-mail ou mot de passe incorrect (HTML) }
+        '403': { description: Le compte n'est pas un client (HTML) }
+        '429': { description: "Trop d'échecs, `Retry-After` (HTML)" }
+
+  /users/me/apps:
+    get:
+      summary: Les applis que j'ai autorisées (client)
+      responses:
+        '200':
+          description: Mes autorisations, retirées comprises
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Grant' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/me/apps/{grantId}:
+    delete:
+      summary: Retirer l'accès d'une appli (client)
+      description: Le jeton de l'appli est refusé (401) dès la requête suivante. L'autorisation d'un autre client : 404.
+      parameters:
+        - name: grantId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '204': { description: Accès retiré }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -511,6 +582,15 @@ components:
         accessToken: { type: string }
         tokenType: { type: string, enum: [Bearer] }
         expiresIn: { type: integer, description: Durée de vie en secondes, example: 900 }
+
+    Grant:
+      type: object
+      properties:
+        id: { type: integer }
+        app: { type: string, example: NutriApp }
+        scope: { type: string, enum: ['orders:read'] }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: string, format: date-time, nullable: true }
 
     Partner:
       type: object
